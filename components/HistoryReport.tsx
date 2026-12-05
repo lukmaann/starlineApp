@@ -2,7 +2,7 @@
 import React from 'react';
 import { Battery, Replacement, Dealer, BatteryStatus } from '../types';
 import { Zap, ShieldCheck, MapPin, Store, History } from 'lucide-react';
-import { formatDate } from '../utils';
+import { formatDate, isDateOnlyExpired } from '../utils';
 
 interface HistoryReportProps {
     battery: Battery;
@@ -18,7 +18,7 @@ const HistoryReport: React.FC<HistoryReportProps> = ({ battery, lineage, replace
 
 
     const originalBattery = lineage.find(b => b.status === BatteryStatus.MANUFACTURED) || lineage[0];
-    const isExpired = battery.warrantyExpiry ? new Date() > new Date(battery.warrantyExpiry) : false;
+    const isExpired = isDateOnlyExpired(battery.warrantyExpiry);
 
     return (
         <div className="hidden print:block font-serif text-slate-900 bg-white">

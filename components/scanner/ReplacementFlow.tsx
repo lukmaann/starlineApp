@@ -4,7 +4,7 @@ import {
     CheckCircle2, CreditCard, Loader2, PackageCheck, ShieldCheck,
     Store, X
 } from 'lucide-react';
-import { formatDate } from '../../utils';
+import { formatDate, getLocalDate } from '../../utils';
 import { WarrantyCardStatus } from '../../types';
 
 interface ReplacementFlowProps {
@@ -47,11 +47,7 @@ export const ReplacementFlow: React.FC<ReplacementFlowProps> = ({
     isConfirmingReplacement,
     setIsConfirmingReplacement,
     executeReplacement,
-    isActionLoading,
-    handleMarkPending,
-    showReturnDatePicker,
-    pendingReturnDate,
-    setPendingReturnDate
+    isActionLoading
 }) => {
     if ((!isReplacing && !isConfirmingReplacement) || !activeAsset?.battery) return null;
 
@@ -59,6 +55,10 @@ export const ReplacementFlow: React.FC<ReplacementFlowProps> = ({
         setReplacementData((previous: any) => ({ ...previous, [field]: value }));
     };
     const oldBattery = activeAsset.battery;
+    const earliestManufactureDate = [oldBattery, ...(activeAsset.lineage || [])]
+        .map((battery: any) => battery.manufactureDate)
+        .filter(Boolean)
+        .sort()[0];
     const settlementMethod = replacementData.settlementMethod || 'CREDIT';
     const closeFlow = () => {
         setIsReplacing(false);
@@ -138,6 +138,7 @@ export const ReplacementFlow: React.FC<ReplacementFlowProps> = ({
                     <dl className="grid gap-x-8 sm:grid-cols-2">
                         <div className="border-b border-slate-100 px-4 py-3"><dt className="text-xs text-slate-500">Reason</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{replacementData.reason || 'Not specified'}</dd></div>
                         <div className="border-b border-slate-100 px-4 py-3"><dt className="text-xs text-slate-500">Exchange date</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{formatDate(replacementData.replacementDate)}</dd></div>
+                        <div className="border-b border-slate-100 px-4 py-3"><dt className="text-xs text-slate-500">Old battery returned to factory</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{replacementData.oldBatteryReturnStatus === 'RECEIVED' ? formatDate(replacementData.oldBatteryReceivedDate || replacementData.replacementDate) : 'Not received · added to return tracking'}</dd></div>
                         <div className="border-b border-slate-100 px-4 py-3"><dt className="text-xs text-slate-500">Original sale date</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{formatDate(replacementData.soldDate)}</dd></div>
                         <div className="border-b border-slate-100 px-4 py-3"><dt className="text-xs text-slate-500">Warranty card</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{String(replacementData.warrantyCardStatus || 'RECEIVED').replaceAll('_', ' ')}</dd></div>
                         <div className="px-4 py-3 sm:col-span-2"><dt className="text-xs text-slate-500">Dealer settlement</dt><dd className="mt-1 text-sm font-semibold text-slate-900">{settlementLabel}</dd></div>
@@ -157,15 +158,10 @@ export const ReplacementFlow: React.FC<ReplacementFlowProps> = ({
             {replacementStep === 1 ? (
                 <form onSubmit={handleReplacementRequest} className="space-y-5">
                     <div className="grid gap-4 sm:grid-cols-2">
-                        <div><label className={labelClass} htmlFor="replacement-card-status">Warranty card</label><select id="replacement-card-status" className={fieldClass} value={replacementData.warrantyCardStatus} onChange={event => updateData('warrantyCardStatus', event.target.value as WarrantyCardStatus)}><option value="RECEIVED">Original card collected</option><option value="XEROX">Photocopy collected</option><option value="WHATSAPP">Digital copy received</option></select></div>
-                        <div><label className={labelClass} htmlFor="replacement-sale-date">Original sale date</label><div className="relative"><CalendarDays size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" /><input id="replacement-sale-date" required type="date" value={replacementData.soldDate} onChange={event => updateData('soldDate', event.target.value)} className={`${fieldClass} pl-10`} /></div></div>
-                    </div>
-                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                        <div className="flex items-start justify-between gap-3">
-                            <div><p className="text-sm font-semibold text-slate-800">Waiting for the old battery to be returned?</p><p className="mt-1 text-xs text-slate-500">Save it as pending and complete the exchange later.</p></div>
-                            <button type="button" onClick={handleMarkPending} disabled={isActionLoading} className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50">{isActionLoading ? 'Saving…' : showReturnDatePicker ? 'Confirm pending' : 'Save as pending'}</button>
-                        </div>
-                        {showReturnDatePicker && <div className="mt-4"><label className={labelClass} htmlFor="pending-return-date">Expected return date</label><input id="pending-return-date" type="date" required value={pendingReturnDate} onChange={event => setPendingReturnDate(event.target.value)} className={fieldClass} /></div>}
+                        <fieldset className="sm:col-span-2"><legend className={labelClass}>Has the dealer returned the old battery to the factory?</legend><div className="grid grid-cols-2 gap-2"><button type="button" aria-pressed={replacementData.oldBatteryReturnStatus === 'RECEIVED'} onClick={() => { updateData('oldBatteryReturnStatus', 'RECEIVED'); if (!replacementData.oldBatteryReceivedDate) updateData('oldBatteryReceivedDate', getLocalDate()); }} className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${replacementData.oldBatteryReturnStatus === 'RECEIVED' ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>Yes, received</button><button type="button" aria-pressed={replacementData.oldBatteryReturnStatus !== 'RECEIVED'} onClick={() => { updateData('oldBatteryReturnStatus', 'NOT_RECEIVED'); updateData('oldBatteryReceivedDate', ''); }} className={`rounded-xl border px-4 py-3 text-sm font-semibold transition ${replacementData.oldBatteryReturnStatus !== 'RECEIVED' ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-600 hover:bg-slate-50'}`}>No, still outstanding</button></div></fieldset>
+                        {replacementData.oldBatteryReturnStatus === 'RECEIVED' && <div><label className={labelClass} htmlFor="old-battery-received-date">Factory received date</label><div className="relative"><CalendarDays size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" /><input id="old-battery-received-date" required type="date" max={getLocalDate()} value={replacementData.oldBatteryReceivedDate || ''} onChange={event => updateData('oldBatteryReceivedDate', event.target.value)} className={`${fieldClass} pl-10`} /></div></div>}
+                        <div><label className={labelClass} htmlFor="replacement-card-status">Warranty card</label><select id="replacement-card-status" className={fieldClass} value={replacementData.warrantyCardStatus} onChange={event => updateData('warrantyCardStatus', event.target.value as WarrantyCardStatus)}><option value="RECEIVED">Original card collected</option><option value="XEROX">Photocopy collected</option><option value="WHATSAPP">Digital copy received</option><option value="NOT_RECEIVED">Card not given by dealer</option></select></div>
+                        <div><label className={labelClass} htmlFor="replacement-sale-date">Original sale date</label><div className="relative"><CalendarDays size={17} className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" /><input id="replacement-sale-date" required type="date" min={earliestManufactureDate} max={getLocalDate()} value={replacementData.soldDate} onChange={event => updateData('soldDate', event.target.value)} className={`${fieldClass} pl-10`} /></div></div>
                     </div>
                     <button type="submit" disabled={isActionLoading} className="flex w-full items-center justify-center gap-2 rounded-xl bg-blue-600 px-5 py-3.5 text-sm font-bold text-white hover:bg-blue-700 disabled:opacity-60">Continue to settlement <ArrowRight size={17} /></button>
                 </form>

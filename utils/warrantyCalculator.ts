@@ -1,4 +1,5 @@
 import { Battery, WarrantyStatus } from '../types';
+import { addDaysToDateOnly, addMonthsToDateOnly, getLocalDate, isValidDateOnly, parseDateOnly } from '../utils';
 
 export interface WarrantyCalculationResult {
     status: WarrantyStatus;
@@ -18,18 +19,20 @@ export class WarrantyCalculator {
      * Calculate comprehensive warranty status including grace period logic
      */
     static calculate(battery: Battery): WarrantyCalculationResult {
-        const today = new Date();
+        const today = parseDateOnly(getLocalDate());
 
         // Determine which date to use for warranty calculation
         // PRIORITY: Actual Sale Date (if present) > Activation Date (Sent to Dealer) > Manufacture Date
-        const startDate = battery.actualSaleDate || battery.activationDate || battery.manufactureDate || today.toISOString().split('T')[0];
-        const calculationBase: 'ACTIVATION' | 'ACTUAL_SALE' = battery.actualSaleDate ? 'ACTUAL_SALE' : 'ACTIVATION';
+        const actualSaleDate = battery.actualSaleDate && isValidDateOnly(battery.actualSaleDate) ? battery.actualSaleDate : '';
+        const activationDate = battery.activationDate && isValidDateOnly(battery.activationDate) ? battery.activationDate : '';
+        const manufactureDate = battery.manufactureDate && isValidDateOnly(battery.manufactureDate) ? battery.manufactureDate : '';
+        const startDate = actualSaleDate || activationDate || manufactureDate || getLocalDate();
+        const calculationBase: 'ACTIVATION' | 'ACTUAL_SALE' = actualSaleDate ? 'ACTUAL_SALE' : 'ACTIVATION';
 
         // Calculate expiry date
         const warrantyMonths = battery.warrantyMonths || 24;
-        const expiryDate = new Date(startDate);
-        expiryDate.setMonth(expiryDate.getMonth() + warrantyMonths);
-        const effectiveExpiryDate = expiryDate.toISOString().split('T')[0];
+        const effectiveExpiryDate = addMonthsToDateOnly(startDate, warrantyMonths);
+        const expiryDate = parseDateOnly(effectiveExpiryDate);
 
         // Calculate days remaining
         const expiryTime = expiryDate.getTime();
@@ -42,7 +45,7 @@ export class WarrantyCalculator {
         let gracePeriodEndsOn: string | undefined;
         let canCorrectDate = false;
 
-        if (daysRemaining > 0) {
+        if (daysRemaining >= 0) {
             status = WarrantyStatus.VALID;
             canCorrectDate = true; // Can always correct while valid
         } else {
@@ -55,9 +58,7 @@ export class WarrantyCalculator {
                 isInGracePeriod = true;
                 canCorrectDate = true;
 
-                const gracePeriodEnd = new Date(expiryDate);
-                gracePeriodEnd.setDate(gracePeriodEnd.getDate() + this.GRACE_PERIOD_DAYS);
-                gracePeriodEndsOn = gracePeriodEnd.toISOString().split('T')[0];
+                gracePeriodEndsOn = addDaysToDateOnly(effectiveExpiryDate, this.GRACE_PERIOD_DAYS);
             } else {
                 // Beyond grace period
                 status = WarrantyStatus.EXPIRED;
@@ -92,8 +93,11 @@ export class WarrantyCalculator {
         battery: Battery,
         proposedDate: string
     ): { valid: boolean; reason?: string } {
-        const proposedDateObj = new Date(proposedDate);
-        const today = new Date();
+        if (!isValidDateOnly(proposedDate)) {
+            return { valid: false, reason: 'Enter a valid calendar date' };
+        }
+        const proposedDateObj = parseDateOnly(proposedDate);
+        const today = parseDateOnly(getLocalDate());
 
         // Cannot be in the future
         if (proposedDateObj > today) {
@@ -134,9 +138,7 @@ export class WarrantyCalculator {
      */
     static calculateCorrectedExpiry(battery: Battery, actualSaleDate: string): string {
         const warrantyMonths = battery.warrantyMonths || 24;
-        const saleDate = new Date(actualSaleDate);
-        saleDate.setMonth(saleDate.getMonth() + warrantyMonths);
-        return saleDate.toISOString().split('T')[0];
+        return addMonthsToDateOnly(actualSaleDate, warrantyMonths);
     }
 
     /**

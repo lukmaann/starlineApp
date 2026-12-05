@@ -293,9 +293,9 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
       let params: any[] = [selectedDealer.id];
 
       if (activeLogTab === 'ACTIVE') {
-        where += ` AND (status = 'ACTIVE' OR status = 'REPLACEMENT') AND datetime(warrantyExpiry) >= datetime('now')`;
+        where += ` AND (status = 'ACTIVE' OR status = 'REPLACEMENT') AND date(warrantyExpiry) >= date('now', 'localtime')`;
       } else if (activeLogTab === 'EXPIRED') {
-        where += ` AND (status = 'EXPIRED' OR datetime(warrantyExpiry) < datetime('now'))`;
+        where += ` AND (status = 'EXPIRED' OR date(warrantyExpiry) < date('now', 'localtime'))`;
       } else if (activeLogTab === 'RETURNED') {
         where += ` AND (status = 'RETURNED_PENDING' OR status = 'RETURNED')`;
       }
@@ -333,7 +333,12 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
 
       const orderBy = activeLogTab === 'RETURNED' ? 'activationDate DESC' : 'rowid DESC';
       const result = await Database.getPaginated<any>('batteries', unitPage + 1, unitsLimit, where, params, orderBy);
-      setPaginatedData(result.data);
+      if (activeLogTab === 'RETURNED') {
+        const receivedDates = await Database.getOldBatteryReceivedDates(result.data.map((battery: any) => battery.id));
+        setPaginatedData(result.data.map((battery: any) => ({ ...battery, oldBatteryReceivedDate: receivedDates[battery.id] })));
+      } else {
+        setPaginatedData(result.data);
+      }
       setTotalItems(result.total);
     }
   };
@@ -466,7 +471,8 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
     setResolvingRecord({
       id: repo.id,
       oldBatteryId: repo.oldBatteryId,
-      dealerName: selectedDealer?.name || 'Unknown Dealer'
+      dealerName: selectedDealer?.name || 'Unknown Dealer',
+      replacementDate: repo.replacementDate
     });
   };
 
@@ -869,15 +875,16 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                         <th className="px-6 py-4 whitespace-nowrap">Model</th>
                         <th className="px-6 py-4 whitespace-nowrap">Sent Date</th>
                         <th className="px-6 py-4 whitespace-nowrap">Sold Date</th>
-                        <th className="px-6 py-4 whitespace-nowrap">Replaced On</th>
+                        <th className="px-6 py-4 whitespace-nowrap">Old Battery Received</th>
                         <th className="px-6 py-4 whitespace-nowrap">Replaced By</th>
                         <th className="px-6 py-4 whitespace-nowrap">Settlement</th>
+                        <th className="px-6 py-4 whitespace-nowrap">Settled On</th>
                         <th className="px-6 py-4 whitespace-nowrap pr-8">Outcome / Evidence</th>
                       </>
                     ) : activeLogTab === 'RETURNED' ? (
                       <>
                         <th className="px-6 py-4 pl-8">Identifier</th>
-                        <th className="px-6 py-4">Returning Date</th>
+                        <th className="px-6 py-4">Battery Return Date</th>
                         <th className="px-6 py-4">Status Info</th>
                         <th className="px-6 py-4 text-right pr-8">Action</th>
                       </>
@@ -911,7 +918,7 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                           <td className="px-6 py-4 text-[10px] font-bold text-slate-500 uppercase tracking-wide">{item.batteryModel}</td>
                           <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">{formatDate(item.sentDate)}</td>
                           <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">{formatDate(item.soldDate)}</td>
-                          <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">{formatDate(item.replacementDate)}</td>
+                          <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">{item.oldBatteryReceivedDate ? formatDate(item.oldBatteryReceivedDate) : 'Not received'}</td>
                           <td className="px-6 py-4 font-bold text-blue-600 mono text-xs">
                             <div className="flex items-center gap-2">
                               {item.newBatteryId}
@@ -935,6 +942,9 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                               </button>
                             )}
                           </td>
+                          <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">
+                            {formatDate(item.settlementDate || (item.settlementType === 'DIRECT' ? item.replacementDate : undefined))}
+                          </td>
                           <td className="px-6 py-4 pr-8">
                             <div className="flex flex-col gap-0.5">
                               <span className="text-[10px] font-bold text-rose-600 uppercase">FAILED: {item.reason || 'N/A'}</span>
@@ -952,9 +962,9 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                           </td>
                           <td className="px-6 py-4">
                             <div className="flex flex-col">
-                              <span className="text-xs font-bold text-slate-700">{formatDate(item.activationDate)}</span>
+                              <span className="text-xs font-bold text-slate-700">{formatDate(item.status === BatteryStatus.RETURNED_PENDING ? item.pendingReturnDate : item.oldBatteryReceivedDate)}</span>
                               <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wide">
-                                {item.status === BatteryStatus.RETURNED_PENDING ? 'Returned Date' : 'Exchanged Date'}
+                                {item.status === BatteryStatus.RETURNED_PENDING ? 'Expected return' : 'Received by dealer'}
                               </span>
                             </div>
                           </td>

@@ -8,7 +8,7 @@ import {
   Battery as BatteryIcon, Activity, Fingerprint, Store, Zap,
   Clock, CheckCircle2, BadgeCheck
 } from 'lucide-react';
-import { formatDate } from '../utils';
+import { formatDate, isDateOnlyExpired } from '../utils';
 import { StatusDisplay } from '../components/StatusDisplay';
 import { BatteryStatus, Battery, Dealer } from '../types';
 import HistoryReport from '../components/HistoryReport';
@@ -45,7 +45,7 @@ const SearchBattery: React.FC = () => {
   };
 
   const getStatusBadge = (b: any) => {
-    const isExpired = b.warrantyExpiry ? new Date() > new Date(b.warrantyExpiry) : false;
+    const isExpired = isDateOnlyExpired(b.warrantyExpiry);
     if (isExpired && b.status === BatteryStatus.ACTIVE) return 'bg-rose-600 text-white border-rose-500';
 
     switch (b.status) {
@@ -58,7 +58,7 @@ const SearchBattery: React.FC = () => {
     }
   };
 
-  const isExpired = result?.battery?.warrantyExpiry ? new Date() > new Date(result.battery.warrantyExpiry) : false;
+  const isExpired = isDateOnlyExpired(result?.battery?.warrantyExpiry);
   const getDealer = (dealerId: string) => dealers.find(d => d.id === dealerId);
 
   return (

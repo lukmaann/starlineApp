@@ -89,6 +89,7 @@ export interface Battery {
   inspectionDate?: string;
   inspectionStartDate?: string;
   inspectionReturnDate?: string; // Date sent back to dealer if GOOD
+  pendingReturnDate?: string; // Expected return date for an exchange awaiting the old unit
   inspectionNotes?: string;
   inspectionReason?: string;
 }
@@ -108,6 +109,7 @@ export interface Replacement {
   newBatteryId: string;
   dealerId: string;
   replacementDate: string;
+  oldBatteryReceivedDate?: string;
   reason: string;
   problemDescription: string;
   warrantyCardStatus: WarrantyCardStatus;

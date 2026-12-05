@@ -4,7 +4,7 @@ import {
     Activity, RefreshCw, Store, ChevronRight, MapPin, Landmark, Copy, ArrowRightLeft, Trash2
 } from 'lucide-react';
 import { toast } from 'sonner';
-import { formatDate } from '../../utils';
+import { formatDate, parseDateOnly } from '../../utils';
 import { BatteryStatus, Dealer, Replacement } from '../../types';
 import { StatusDisplay } from '../StatusDisplay';
 import { Sheet, SheetContent, SheetTrigger } from '../ui/sheet';
@@ -65,7 +65,7 @@ export const BatteryDetailsCard: React.FC<BatteryDetailsCardProps> = ({
     // Centralized Warranty Logic
     const warrantyResult = React.useMemo(() => WarrantyCalculator.calculate(activeAsset.battery), [activeAsset.battery]);
     const lifecycleStartDate = warrantyResult.effectiveStartDate;
-    const lifecycleExpiryDate = new Date(warrantyResult.effectiveExpiryDate);
+    const lifecycleExpiryDate = parseDateOnly(warrantyResult.effectiveExpiryDate);
 
     const canInspectBattery =
         activeAsset.battery.status !== BatteryStatus.RETURNED &&
@@ -256,7 +256,7 @@ export const BatteryDetailsCard: React.FC<BatteryDetailsCardProps> = ({
                                 <div className="h-1 w-1 rounded-full bg-slate-300" />
                                 <div className="flex items-center gap-2">
                                     <span className="text-slate-500">Warranty</span>
-                                    <span className="font-semibold text-slate-900">{activeAsset.battery.warrantyMonths || 0} months</span>
+                                    <span className="font-semibold text-slate-900">{activeAsset.battery.warrantyMonths || 24} months</span>
                                 </div>
                                 {activeAsset.battery.originalBatteryId && activeAsset.battery.originalBatteryId !== activeAsset.battery.id && (
                                     <>
@@ -351,7 +351,7 @@ export const BatteryDetailsCard: React.FC<BatteryDetailsCardProps> = ({
                             </div>
                             <div className="flex justify-between gap-4">
                                 <span className="text-sm text-slate-500">End date</span>
-                                <span className="mono text-sm font-semibold text-rose-600">{lifecycleExpiryDate ? formatDate(lifecycleExpiryDate.toISOString().split('T')[0]) : 'Not available'}</span>
+                                <span className="mono text-sm font-semibold text-rose-600">{formatDate(warrantyResult.effectiveExpiryDate)}</span>
                             </div>
                             {expiryCountdownDays !== null && (
                                 <div className="rounded-xl bg-slate-50 px-4 py-3">

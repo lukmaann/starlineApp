@@ -1,6 +1,6 @@
 import { Battery, Dealer, Replacement, BatteryModel, Sale, WarrantyCardStatus, BatteryStatus, PriceRecord, User, UserRole, StagedBatch, RawMaterial, MaterialPurchase, ProductionLog, Expense, FactoryWorker } from './types';
 import { validateName, validatePhone } from './utils/validation';
-import { getLocalDate } from './utils';
+import { addMonthsToDateOnly, getLocalDate, isValidDateOnly } from './utils';
 
 declare global {
   interface ElectronUpdaterBridge {
@@ -145,6 +145,14 @@ export class Database {
       return await window.electronAPI.db.run(sql, safeParams);
     }
     throw new Error('Database disconnected');
+  }
+
+  private static async ensureReplacementReceiptColumn(): Promise<void> {
+    const columns = await this.query<{ name: string }>('PRAGMA table_info(replacements)');
+    if (columns.some(column => column.name === 'oldBatteryReceivedDate')) return;
+    if (!window.electronAPI?.db) throw new Error('Database disconnected');
+    await window.electronAPI.db.exec('ALTER TABLE replacements ADD COLUMN oldBatteryReceivedDate TEXT');
+    await this.run('UPDATE replacements SET oldBatteryReceivedDate = replacementDate WHERE oldBatteryReceivedDate IS NULL');
   }
 
   // --- ENTITIES ---
@@ -370,6 +378,16 @@ export class Database {
     return await this.query<Battery>('SELECT * FROM batteries WHERE dealerId = ? ORDER BY rowid DESC', [dealerId]);
   }
 
+  static async getOldBatteryReceivedDates(batteryIds: string[]): Promise<Record<string, string>> {
+    if (!batteryIds.length) return {};
+    await this.ensureReplacementReceiptColumn();
+    const rows = await this.query<{ oldBatteryId: string; oldBatteryReceivedDate: string }>(
+      `SELECT oldBatteryId, oldBatteryReceivedDate FROM replacements WHERE oldBatteryId IN (${batteryIds.map(() => '?').join(',')})`,
+      batteryIds
+    );
+    return Object.fromEntries(rows.filter(row => row.oldBatteryReceivedDate).map(row => [row.oldBatteryId, row.oldBatteryReceivedDate]));
+  }
+
   static async getDealerReplacements(dealerId: string): Promise<Replacement[]> {
     return await this.query<Replacement>('SELECT * FROM replacements WHERE dealerId = ? ORDER BY rowid DESC', [dealerId]);
   }
@@ -508,7 +526,7 @@ export class Database {
           (SELECT COUNT(*) FROM replacements ${replacementFilterClause}) as totalClaims
         FROM sales ${filterClause}`, [...params, ...params]
       ),
-      this.query<any>(`SELECT COUNT(*) as count FROM batteries WHERE dealerId = ? AND(status = 'ACTIVE' OR status = 'REPLACEMENT') AND datetime(warrantyExpiry) >= datetime('now')`, [dealerId]),
+      this.query<any>(`SELECT COUNT(*) as count FROM batteries WHERE dealerId = ? AND(status = 'ACTIVE' OR status = 'REPLACEMENT') AND date(warrantyExpiry) >= date('now', 'localtime')`, [dealerId]),
       this.query<any>(`
         SELECT 
           strftime('%Y-%m', saleDate) as month,
@@ -641,7 +659,7 @@ export class Database {
       SELECT COUNT(*) as count 
       FROM batteries 
       WHERE dealerId = ? AND(status = 'ACTIVE' OR status = 'REPLACEMENT') 
-      AND datetime(warrantyExpiry) >= datetime('now')`, [dealerId]
+      AND date(warrantyExpiry) >= date('now', 'localtime')`, [dealerId]
     );
 
     return {
@@ -1008,14 +1026,16 @@ export class Database {
     }
 
     const finalReturnDate = returnDate || getLocalDate();
+    if (!isValidDateOnly(finalReturnDate)) throw new Error('Expected return date must be a valid calendar date.');
+    if (finalReturnDate < getLocalDate()) throw new Error('Expected return date cannot be before today.');
 
     await this.run(
       `UPDATE batteries SET
     status = ?,
       dealerId = ?,
-      activationDate = ?,
+      pendingReturnDate = ?,
       warrantyCardStatus = ?,
-      actualSaleDate = ?
+      actualSaleDate = COALESCE(?, actualSaleDate)
         WHERE id = ? `,
       [
         BatteryStatus.RETURNED_PENDING,
@@ -1045,9 +1065,16 @@ export class Database {
   static async updateBatterySentToShopDate(id: string, sentToShopDate: string): Promise<void> {
     const battery = await this.getBattery(id);
     if (!battery) throw new Error('Battery not found');
+    if (!isValidDateOnly(sentToShopDate) || sentToShopDate > getLocalDate()) {
+      throw new Error('Sent to shop date must be a valid date no later than today.');
+    }
 
     const params: any[] = [sentToShopDate];
     let sql = `UPDATE batteries SET activationDate = ?`;
+    const actualSaleDate = battery.actualSaleDate && battery.actualSaleDate >= sentToShopDate
+      ? battery.actualSaleDate
+      : sentToShopDate;
+    const expiryDate = addMonthsToDateOnly(actualSaleDate, battery.warrantyMonths || 24);
 
     // ✅ VALIDATE: activationDate must be >= manufactureDate
     if (battery.manufactureDate && sentToShopDate < battery.manufactureDate) {
@@ -1060,13 +1087,9 @@ export class Database {
       params.push(sentToShopDate);
       
       // Recalculate expiry since actualSaleDate changed
-      sql += `, warrantyExpiry = date(?, '+' || warrantyMonths || ' months')`;
-      params.push(sentToShopDate);
-    } else if (!battery.actualSaleDate) {
-      // Normal activation expiry calculation
-      sql += `, warrantyExpiry = date(?, '+' || warrantyMonths || ' months')`;
-      params.push(sentToShopDate);
     }
+    sql += `, warrantyExpiry = ?`;
+    params.push(expiryDate);
 
     sql += ` WHERE id = ?`;
     params.push(id);
@@ -1075,22 +1098,20 @@ export class Database {
 
     // ✅ SYNC STOCK SALES: Update associated auto-generated stock sales to match
     await this.run(
-      `UPDATE sales SET saleDate = ?, warrantyStartDate = ?, 
-       warrantyExpiry = date(?, '+' || (SELECT warrantyMonths FROM batteries WHERE id = sales.batteryId) || ' months')
+      `UPDATE sales SET saleDate = ?, warrantyStartDate = ?, warrantyExpiry = ?
        WHERE batteryId = ? AND customerPhone = 'STOCK'`,
-      [sentToShopDate, sentToShopDate, sentToShopDate, id]
+      [sentToShopDate, sentToShopDate, addMonthsToDateOnly(sentToShopDate, battery.warrantyMonths || 24), id]
     );
 
     // ✅ SYNC REPLACEMENTS: If this battery is a replacement unit, update the audit trail date
-    await this.run(
-      `UPDATE replacements SET replacementDate = ? WHERE newBatteryId = ?`,
-      [sentToShopDate, id]
-    );
   }
 
   static async moveBatteryToDealer(id: string, dealerId: string, sentToShopDate: string): Promise<void> {
     const battery = await this.getBattery(id);
     if (!battery) throw new Error('Battery not found');
+    if (!isValidDateOnly(sentToShopDate) || sentToShopDate > getLocalDate()) {
+      throw new Error('Sent to shop date must be a valid date no later than today.');
+    }
 
     const hasLifecycleLinks = !!battery.previousBatteryId || !!battery.nextBatteryId;
 
@@ -1119,9 +1140,12 @@ export class Database {
       params.push(sentToShopDate);
     }
 
-    // Always reset expiry based on the new activation/sale date when moving dealers
-    sql += `, warrantyExpiry = date(?, '+' || warrantyMonths || ' months')`;
-    params.push(sentToShopDate);
+    // Keep expiry based on the actual customer sale when available.
+    const effectiveSaleDate = battery.actualSaleDate && battery.actualSaleDate >= sentToShopDate
+      ? battery.actualSaleDate
+      : sentToShopDate;
+    sql += `, warrantyExpiry = ?`;
+    params.push(addMonthsToDateOnly(effectiveSaleDate, battery.warrantyMonths || 24));
 
     sql += ` WHERE id = ?`;
     params.push(id);
@@ -1130,17 +1154,12 @@ export class Database {
 
     // ✅ SYNC STOCK SALES: Update associated auto-generated stock sales to match
     await this.run(
-      `UPDATE sales SET dealerId = ?, saleDate = ?, warrantyStartDate = ?, 
-       warrantyExpiry = date(?, '+' || (SELECT warrantyMonths FROM batteries WHERE id = sales.batteryId) || ' months')
+      `UPDATE sales SET dealerId = ?, saleDate = ?, warrantyStartDate = ?, warrantyExpiry = ?
        WHERE batteryId = ? AND customerPhone = 'STOCK'`,
-      [dealerId, sentToShopDate, sentToShopDate, sentToShopDate, id]
+      [dealerId, sentToShopDate, sentToShopDate, addMonthsToDateOnly(sentToShopDate, battery.warrantyMonths || 24), id]
     );
 
     // ✅ SYNC REPLACEMENTS: Keep the audit trail in sync if this unit was a replacement
-    await this.run(
-      `UPDATE replacements SET replacementDate = ?, dealerId = ? WHERE newBatteryId = ?`,
-      [sentToShopDate, dealerId, id]
-    );
   }
 
   static async registerSale(id: string, date: string, customerName: string, customerPhone: string): Promise<void> {
@@ -1157,6 +1176,8 @@ export class Database {
 
     const battery = await this.getBattery(id);
     if (!battery) throw new Error('Battery not found');
+    if (!isValidDateOnly(date)) throw new Error('Sale date must be a valid calendar date.');
+    if (date > getLocalDate()) throw new Error('Sale date cannot be in the future.');
 
     // ✅ VALIDATE: Sale date cannot be before Manufactured Date
     if (battery.manufactureDate && date < battery.manufactureDate) {
@@ -1168,8 +1189,7 @@ export class Database {
       throw new Error(`Invalid Date: Sale date (${date}) cannot be before Sent to Shop date (${battery.activationDate})`);
     }
 
-    const expiryDate = new Date(date);
-    expiryDate.setMonth(expiryDate.getMonth() + (battery.warrantyMonths || 0));
+    const expiryDate = addMonthsToDateOnly(date, battery.warrantyMonths || 24);
 
     await this.run(
       `UPDATE batteries SET
@@ -1182,7 +1202,7 @@ export class Database {
       customerPhone = ?,
       warrantyExpiry = ?
         WHERE id = ? `,
-      [date, customerName, customerPhone, expiryDate.toISOString().split('T')[0], id]
+      [date, customerName, customerPhone, expiryDate, id]
     );
   }
 
@@ -1220,6 +1240,17 @@ export class Database {
     rep: Replacement,
     meta?: { customerName: string; customerPhone: string; warrantyExpiry: string; correctedOriginalSaleDate?: string }
   ): Promise<void> {
+    await this.ensureReplacementReceiptColumn();
+    if (!isValidDateOnly(rep.replacementDate)) throw new Error('Replacement date must be a valid calendar date.');
+    if (rep.replacementDate > getLocalDate()) throw new Error('Replacement date cannot be in the future.');
+    const oldBatteryReceivedDate = rep.oldBatteryReceivedDate || null;
+    if (oldBatteryReceivedDate && (!isValidDateOnly(oldBatteryReceivedDate) || oldBatteryReceivedDate > getLocalDate())) {
+      throw new Error('Old battery received date must be a valid calendar date no later than today.');
+    }
+    if (meta?.correctedOriginalSaleDate) {
+      if (!isValidDateOnly(meta.correctedOriginalSaleDate)) throw new Error('Original sale date must be a valid calendar date.');
+      if (meta.correctedOriginalSaleDate > rep.replacementDate) throw new Error('Original sale date cannot be after the replacement date.');
+    }
     // ✅ Bug #13: Check for circular reference
     let checkId = rep.newBatteryId;
     const visited = new Set<string>();
@@ -1247,23 +1278,60 @@ export class Database {
         throw new Error('The replacement battery must have a different serial number.');
       }
       const oldBatt = await this.getBattery(rep.oldBatteryId);
-      const newBatt = await this.getBattery(rep.newBatteryId);
       if (!oldBatt) throw new Error(`Old battery ${rep.oldBatteryId} was not found in the registry.`);
-      if (!newBatt) throw new Error(`Replacement battery ${rep.newBatteryId} was not found in the registry.`);
-      if (oldBatt.status === BatteryStatus.RETURNED) {
+      if (oldBatt.status === BatteryStatus.RETURNED || oldBatt.nextBatteryId) {
         throw new Error(`Battery ${rep.oldBatteryId} has already been replaced.`);
+      }
+      let newBatt = await this.getBattery(rep.newBatteryId);
+      if (!newBatt) {
+        await this.addBattery({
+          id: rep.newBatteryId,
+          model: oldBatt.model,
+          capacity: oldBatt.capacity,
+          manufactureDate: getLocalDate(),
+          status: BatteryStatus.MANUFACTURED,
+          replacementCount: 0,
+          warrantyMonths: oldBatt.warrantyMonths || 24,
+          dealerId: rep.dealerId
+        });
+        newBatt = await this.getBattery(rep.newBatteryId);
+      }
+      if (!newBatt) throw new Error(`Replacement battery ${rep.newBatteryId} could not be created.`);
+      const newStatus = String(newBatt.status || '').toUpperCase();
+      if (newStatus !== BatteryStatus.MANUFACTURED.toUpperCase() && !(newStatus === BatteryStatus.ACTIVE && newBatt.dealerId === rep.dealerId)) {
+        throw new Error(`Replacement battery ${rep.newBatteryId} is not unused stock assigned to this dealer.`);
+      }
+      if (newBatt.previousBatteryId || newBatt.nextBatteryId || newBatt.actualSaleDate) {
+        throw new Error(`Replacement battery ${rep.newBatteryId} already has a sale or replacement history.`);
+      }
+      if (meta?.correctedOriginalSaleDate) {
+        let lineageUnit: Battery | undefined = oldBatt;
+        let earliestManufactureDate = oldBatt.manufactureDate || '';
+        const lineageVisited = new Set<string>();
+        while (lineageUnit?.previousBatteryId && !lineageVisited.has(lineageUnit.id)) {
+          lineageVisited.add(lineageUnit.id);
+          lineageUnit = await this.getBattery(lineageUnit.previousBatteryId);
+          if (lineageUnit?.manufactureDate && (!earliestManufactureDate || lineageUnit.manufactureDate < earliestManufactureDate)) {
+            earliestManufactureDate = lineageUnit.manufactureDate;
+          }
+        }
+        if (earliestManufactureDate && meta.correctedOriginalSaleDate < earliestManufactureDate) {
+          throw new Error('Original sale date cannot be before the original battery manufacture date.');
+        }
       }
 
       // 1. Insert Replacement Record
       await this.run(
         `INSERT INTO replacements(
           id, oldBatteryId, newBatteryId, dealerId, replacementDate,
-          reason, problemDescription, warrantyCardStatus, paidInAccount, replenishmentBatteryId, settlementType
-        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          reason, problemDescription, warrantyCardStatus, paidInAccount, replenishmentBatteryId, settlementType, settlementDate, oldBatteryReceivedDate
+        ) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           rep.id, rep.oldBatteryId, rep.newBatteryId, rep.dealerId,
           rep.replacementDate, rep.reason, rep.problemDescription, rep.warrantyCardStatus,
-          rep.paidInAccount ? 1 : 0, rep.replenishmentBatteryId || null, rep.settlementType || null
+          rep.paidInAccount ? 1 : 0, rep.replenishmentBatteryId || null, rep.settlementType || null,
+          rep.settlementDate || (rep.settlementType && (rep.settlementType !== 'CREDIT' || rep.paidInAccount) ? rep.replacementDate : null),
+          oldBatteryReceivedDate
         ]
       );
 
@@ -1271,14 +1339,34 @@ export class Database {
       if (rep.replenishmentBatteryId) {
         // It's a "Zero Cost" assignment essentially replacing the stock loss
         // We set it to ACTIVE assigned to the dealer
-        const today = getLocalDate();
+        if (rep.replenishmentBatteryId === rep.oldBatteryId || rep.replenishmentBatteryId === rep.newBatteryId) {
+          throw new Error('Replenishment unit must be different from both exchange batteries.');
+        }
         const replUnit = await this.getBattery(rep.replenishmentBatteryId);
 
-        if (replUnit) {
+        if (!replUnit) {
+          await this.addBattery({
+            id: rep.replenishmentBatteryId,
+            model: oldBatt.model,
+            capacity: oldBatt.capacity,
+            manufactureDate: getLocalDate(),
+            status: BatteryStatus.MANUFACTURED,
+            replacementCount: 0,
+            warrantyMonths: oldBatt.warrantyMonths || 24,
+            dealerId: rep.dealerId
+          });
+        } else if (
+          ![BatteryStatus.MANUFACTURED, BatteryStatus.ACTIVE].includes(replUnit.status)
+          || (replUnit.status === BatteryStatus.ACTIVE && replUnit.dealerId !== rep.dealerId)
+          || replUnit.previousBatteryId || replUnit.nextBatteryId || replUnit.actualSaleDate
+        ) {
+          throw new Error(`Replenishment unit ${rep.replenishmentBatteryId} is not unused stock assigned to this dealer.`);
+        }
+
+        const availableReplUnit = await this.getBattery(rep.replenishmentBatteryId);
+        if (availableReplUnit) {
           // Calculate default expiry from activation
-          const expiryDate = new Date(today);
-          expiryDate.setMonth(expiryDate.getMonth() + (replUnit.warrantyMonths || 24));
-          const expiryStr = expiryDate.toISOString().split('T')[0];
+          const expiryStr = addMonthsToDateOnly(rep.replacementDate, availableReplUnit.warrantyMonths || 24);
 
           await this.run(
             `UPDATE batteries SET
@@ -1289,7 +1377,7 @@ export class Database {
       customerName = 'DEALER STOCK',
       replacementCount = 0
           WHERE id = ? `,
-            [rep.dealerId, today, expiryStr, rep.replenishmentBatteryId]
+            [rep.dealerId, rep.replacementDate, expiryStr, rep.replenishmentBatteryId]
           );
         }
       }
@@ -1299,18 +1387,16 @@ export class Database {
       if (meta?.correctedOriginalSaleDate) {
         // Fetch battery to get warranty months for recalculation
         const months = oldBatt?.warrantyMonths || 24;
-        const newExpiry = new Date(meta.correctedOriginalSaleDate);
-        newExpiry.setMonth(newExpiry.getMonth() + months);
-        const newExpiryStr = newExpiry.toISOString().split('T')[0];
+        const newExpiryStr = addMonthsToDateOnly(meta.correctedOriginalSaleDate, months);
 
         // ✅ FIX: Use actualSaleDate for customer sales to avoid overwriting dispatch (activationDate)
         await this.run(
-          `UPDATE batteries SET status = 'RETURNED', nextBatteryId = ?, actualSaleDate = ?, warrantyExpiry = ? WHERE id = ? `,
+          `UPDATE batteries SET status = 'RETURNED', nextBatteryId = ?, actualSaleDate = ?, warrantyExpiry = ?, pendingReturnDate = NULL WHERE id = ? `,
           [rep.newBatteryId, meta.correctedOriginalSaleDate, newExpiryStr, rep.oldBatteryId]
         );
       } else {
         await this.run(
-          `UPDATE batteries SET status = 'RETURNED', nextBatteryId = ? WHERE id = ? `,
+          `UPDATE batteries SET status = 'RETURNED', nextBatteryId = ?, pendingReturnDate = NULL WHERE id = ? `,
           [rep.newBatteryId, rep.oldBatteryId]
         );
       }
@@ -1370,10 +1456,11 @@ export class Database {
     await this.run('DELETE FROM dealers WHERE id = ?', [id]);
   }
 
-  static async updateReplacementPaidStatus(replacementId: string, paidInAccount: boolean): Promise<void> {
+  static async updateReplacementPaidStatus(replacementId: string, paidInAccount: boolean, settlementDate = getLocalDate()): Promise<void> {
+    if (paidInAccount && !isValidDateOnly(settlementDate)) throw new Error('Settlement date must be a valid calendar date.');
     await this.run(
-      `UPDATE replacements SET paidInAccount = ? WHERE id = ? `,
-      [paidInAccount ? 1 : 0, replacementId]
+      `UPDATE replacements SET paidInAccount = ?, settlementDate = ? WHERE id = ? `,
+      [paidInAccount ? 1 : 0, paidInAccount ? settlementDate : null, replacementId]
     );
     window.dispatchEvent(new CustomEvent('db-synced'));
   }
@@ -1384,8 +1471,11 @@ export class Database {
     date: string,
     replenishmentBatteryId?: string
   ): Promise<void> {
-    const replacement = (await this.query<{ dealerId: string, oldBatteryId: string }>('SELECT dealerId, oldBatteryId FROM replacements WHERE id = ?', [replacementId]))[0];
+    const replacement = (await this.query<{ dealerId: string, oldBatteryId: string, replacementDate: string }>('SELECT dealerId, oldBatteryId, replacementDate FROM replacements WHERE id = ?', [replacementId]))[0];
     if (!replacement) throw new Error('Replacement record not found');
+    if (!isValidDateOnly(date)) throw new Error('Settlement date must be a valid calendar date.');
+    if (date > getLocalDate()) throw new Error('Settlement date cannot be in the future.');
+    if (date < replacement.replacementDate) throw new Error('Settlement date cannot be before the replacement date.');
 
     try {
       if (method === 'STOCK') {
@@ -1409,9 +1499,7 @@ export class Database {
 
         // 2. Activate/Assign Stock Unit
         if (stockUnit) {
-          const today = getLocalDate();
-          const expiryDate = new Date(today);
-          expiryDate.setMonth(expiryDate.getMonth() + (stockUnit.warrantyMonths || 24));
+          const expiryDate = addMonthsToDateOnly(date, stockUnit.warrantyMonths || 24);
 
           await this.run(
             `UPDATE batteries SET
@@ -1422,7 +1510,7 @@ export class Database {
       customerName = 'DEALER STOCK',
       replacementCount = 0
             WHERE id = ? `,
-            [replacement.dealerId, date, expiryDate.toISOString().split('T')[0], replId]
+            [replacement.dealerId, date, expiryDate, replId]
           );
         } else {
           // Create new unit
@@ -1435,8 +1523,7 @@ export class Database {
           const warrantyMonths = modelConfig ? modelConfig.defaultWarrantyMonths : 24;
           const capacity = modelConfig ? modelConfig.defaultCapacity : 'UNKNOWN';
 
-          const expiryDate = new Date(date);
-          expiryDate.setMonth(expiryDate.getMonth() + warrantyMonths);
+          const expiryDate = addMonthsToDateOnly(date, warrantyMonths);
 
           await this.addBattery({
             id: replId,
@@ -1449,7 +1536,7 @@ export class Database {
             dealerId: replacement.dealerId,
             activationDate: date,
             customerName: 'DEALER STOCK',
-            warrantyExpiry: expiryDate.toISOString().split('T')[0] // ✅ FIX: Dynamic Expiry
+            warrantyExpiry: expiryDate
           });
         }
 
@@ -1500,13 +1587,14 @@ export class Database {
       d.location as dealerLocation,
       ob.model as oldModel,
       nb.model as newModel,
-      s.salePrice as originalPrice
+      (SELECT salePrice FROM sales WHERE batteryId = r.oldBatteryId ORDER BY rowid LIMIT 1) as originalPrice
       FROM replacements r
       JOIN dealers d ON r.dealerId = d.id
       JOIN batteries ob ON r.oldBatteryId = ob.id
       LEFT JOIN batteries nb ON r.newBatteryId = nb.id
-      LEFT JOIN sales s ON r.oldBatteryId = s.batteryId
-      WHERE r.settlementType IS NULL OR(r.settlementType = 'CREDIT' AND r.paidInAccount = 0)
+      WHERE r.settlementType IS NULL
+         OR (r.settlementType = 'CREDIT' AND r.paidInAccount = 0)
+         OR (r.settlementType = 'STOCK' AND r.replenishmentBatteryId IS NULL)
 
       UNION ALL
 
@@ -1516,21 +1604,50 @@ export class Database {
       b.dealerId,
       b.id as oldBatteryId,
       NULL as newBatteryId,
-      b.activationDate as replacementDate,
+      COALESCE(b.pendingReturnDate, b.activationDate) as replacementDate,
       'PENDING_SWAP' as type,
       d.name as dealerName,
       d.location as dealerLocation,
       b.model as oldModel,
       NULL as newModel,
-      s.salePrice as originalPrice
+      (SELECT salePrice FROM sales WHERE batteryId = b.id ORDER BY rowid LIMIT 1) as originalPrice
       FROM batteries b
       JOIN dealers d ON b.dealerId = d.id
-      LEFT JOIN sales s ON b.id = s.batteryId
       WHERE b.status = 'RETURNED_PENDING'
 
       ORDER BY replacementDate DESC
       `;
     return await this.query<any>(sql);
+  }
+
+  static async getUnreturnedOldBatteryExchanges(): Promise<any[]> {
+    await this.ensureReplacementReceiptColumn();
+    return this.query<any>(`
+      SELECT r.id, r.oldBatteryId, r.newBatteryId, r.dealerId, d.name AS dealerName,
+             r.replacementDate, r.settlementType, r.settlementDate, r.reason
+      FROM replacements r
+      LEFT JOIN dealers d ON d.id = r.dealerId
+      WHERE r.oldBatteryReceivedDate IS NULL
+      ORDER BY r.replacementDate DESC, r.rowid DESC
+    `);
+  }
+
+  static async markOldBatteryReceived(replacementId: string, date: string): Promise<void> {
+    await this.ensureReplacementReceiptColumn();
+    if (!isValidDateOnly(date) || date > getLocalDate()) {
+      throw new Error('Received date must be a valid calendar date no later than today.');
+    }
+    const replacement = (await this.query<{ replacementDate: string }>(
+      'SELECT replacementDate FROM replacements WHERE id = ?', [replacementId]
+    ))[0];
+    if (!replacement) throw new Error('Exchange record not found.');
+    if (date < replacement.replacementDate) throw new Error('Received date cannot be before the exchange date.');
+    const result = await this.run(
+      'UPDATE replacements SET oldBatteryReceivedDate = ? WHERE id = ? AND oldBatteryReceivedDate IS NULL',
+      [date, replacementId]
+    );
+    if (!result.changes) throw new Error('This exchange was already marked as received or no longer exists.');
+    window.dispatchEvent(new CustomEvent('db-synced'));
   }
 
   static async getSettlementSummary(): Promise<any[]> {
@@ -1542,11 +1659,12 @@ export class Database {
       COUNT(r.id) as pendingClaims,
       SUM(CASE WHEN(r.settlementType = 'STOCK' AND r.replenishmentBatteryId IS NULL) OR r.settlementType IS NULL OR(r.settlementType = 'CREDIT' AND r.paidInAccount = 0) THEN 1 ELSE 0 END) as pendingStock,
       SUM(CASE WHEN r.paidInAccount = 0 THEN 1 ELSE 0 END) as totalOwedItems,
-      SUM(COALESCE(s.salePrice, 4200)) as totalEstimatedCredit
+      SUM(COALESCE((SELECT salePrice FROM sales WHERE batteryId = r.oldBatteryId ORDER BY rowid LIMIT 1), 4200)) as totalEstimatedCredit
       FROM dealers d
       JOIN replacements r ON d.id = r.dealerId
-      LEFT JOIN sales s ON r.oldBatteryId = s.batteryId
-      WHERE r.settlementType IS NULL OR(r.settlementType = 'CREDIT' AND r.paidInAccount = 0)
+      WHERE r.settlementType IS NULL
+         OR (r.settlementType = 'CREDIT' AND r.paidInAccount = 0)
+         OR (r.settlementType = 'STOCK' AND r.replenishmentBatteryId IS NULL)
       GROUP BY d.id
       ORDER BY pendingClaims DESC
     `;
@@ -1626,9 +1744,14 @@ export class Database {
     // 1. Safety Check: End-of-Chain
     // Ensure the new battery hasn't been used in a subsequent replacement
     const newBattery = await this.getBattery(replacement.newBatteryId);
+    const oldBattery = await this.getBattery(replacement.oldBatteryId);
     if (newBattery && newBattery.nextBatteryId) {
       throw new Error(`Cannot delete this record because the replacement unit(${replacement.newBatteryId}) has already been replaced in a later transaction.Please delete the subsequent record first.`);
     }
+    const oldWarrantyStart = oldBattery?.actualSaleDate || oldBattery?.activationDate || oldBattery?.manufactureDate;
+    const restoredWarrantyExpiry = oldWarrantyStart
+      ? addMonthsToDateOnly(oldWarrantyStart, oldBattery?.warrantyMonths || 24)
+      : null;
 
     try {
       await this.run('BEGIN TRANSACTION');
@@ -1638,8 +1761,8 @@ export class Database {
       // We clear the link to the next battery
       // We DO NOT change dealer/customer as it returns to their ownership state
       await this.run(
-        `UPDATE batteries SET status = 'ACTIVE', nextBatteryId = NULL, warrantyExpiry = date(activationDate, '+' || warrantyMonths || ' months') WHERE id = ? `,
-        [replacement.oldBatteryId]
+        `UPDATE batteries SET status = 'ACTIVE', nextBatteryId = NULL, warrantyExpiry = ? WHERE id = ? `,
+        [restoredWarrantyExpiry, replacement.oldBatteryId]
       );
       // Recalculate expiry based on original logic? 
       // Simplified: If it was RETURNED, we just make it ACTIVE. 
@@ -1738,8 +1861,8 @@ export class Database {
       this.query<any>(`
     SELECT
     r.*,
-      COALESCE((SELECT saleDate FROM sales sd WHERE sd.batteryId = r.oldBatteryId AND sd.customerPhone != 'STOCK' LIMIT 1), b.actualSaleDate) as soldDate,
-      b.manufactureDate as sentDate,
+      COALESCE(b.actualSaleDate, (SELECT saleDate FROM sales sd WHERE sd.batteryId = r.oldBatteryId AND sd.customerPhone != 'STOCK' LIMIT 1)) as soldDate,
+      b.activationDate as sentDate,
       b.model as batteryModel
         FROM replacements r
         LEFT JOIN batteries b ON b.id = r.oldBatteryId
@@ -1750,6 +1873,7 @@ export class Database {
       this.query<{ count: number }>(`
         SELECT COUNT(*) as count 
         FROM replacements r 
+        LEFT JOIN batteries b ON b.id = r.oldBatteryId
         ${where}
     `, params)
     ]);
@@ -1799,9 +1923,7 @@ export class Database {
     const today = dateOverride || getLocalDate();
 
     for (const item of items) {
-      const expiryDate = new Date(today);
-      expiryDate.setMonth(expiryDate.getMonth() + (item.warrantyMonths || 0));
-      const expiryStr = expiryDate.toISOString().split('T')[0];
+      const expiryStr = addMonthsToDateOnly(today, item.warrantyMonths || 24);
       // Ownership is strictly the Dealer
       const customerName = item.dealerName || 'DEALER';
 
@@ -1885,24 +2007,47 @@ export class Database {
   ): Promise<void> {
     const battery = await this.getBattery(batteryId);
     if (!battery) throw new Error('Battery not found');
+    if (!isValidDateOnly(actualSaleDate)) throw new Error('Corrected sale date must be a valid calendar date.');
+    if (actualSaleDate > getLocalDate()) throw new Error('Corrected sale date cannot be in the future.');
 
     // Calculate new expiry date
     const warrantyMonths = battery.warrantyMonths || 24;
-    const newExpiry = new Date(actualSaleDate);
-    newExpiry.setMonth(newExpiry.getMonth() + warrantyMonths);
-    const newExpiryStr = newExpiry.toISOString().split('T')[0];
+    const newExpiryStr = addMonthsToDateOnly(actualSaleDate, warrantyMonths);
 
-    // ✅ VALIDATE: actualSaleDate must be >= manufactureDate
-    if (battery.manufactureDate && actualSaleDate < battery.manufactureDate) {
-      throw new Error(`Invalid Date: Corrected sale date (${actualSaleDate}) cannot be before Manufactured date (${battery.manufactureDate})`);
+    // Correct dates against the first battery in the chain, since replacement
+    // units can legitimately inherit a sale date earlier than their own manufacture.
+    let lineageUnit: Battery | undefined = battery;
+    let earliestManufactureDate = battery.manufactureDate || '';
+    const lineageVisited = new Set<string>();
+    while (lineageUnit?.previousBatteryId && !lineageVisited.has(lineageUnit.id)) {
+      lineageVisited.add(lineageUnit.id);
+      lineageUnit = await this.getBattery(lineageUnit.previousBatteryId);
+      if (lineageUnit?.manufactureDate && (!earliestManufactureDate || lineageUnit.manufactureDate < earliestManufactureDate)) {
+        earliestManufactureDate = lineageUnit.manufactureDate;
+      }
+    }
+    if (earliestManufactureDate && actualSaleDate < earliestManufactureDate) {
+      throw new Error(`Invalid Date: Corrected sale date (${actualSaleDate}) cannot be before original manufacture date (${earliestManufactureDate})`);
+    }
+    if (battery.nextBatteryId) {
+      const nextReplacement = (await this.query<{ replacementDate: string }>(
+        'SELECT replacementDate FROM replacements WHERE oldBatteryId = ? ORDER BY rowid DESC LIMIT 1',
+        [battery.id]
+      ))[0];
+      if (nextReplacement?.replacementDate && actualSaleDate > nextReplacement.replacementDate) {
+        throw new Error('Corrected sale date cannot be after the replacement event.');
+      }
     }
 
     // ✅ Bug #6: Check if we're in grace period
-    const today = new Date();
-    const originalExpiry = new Date(battery.warrantyExpiry || '');
-    const gracePeriodEnd = new Date(originalExpiry);
-    gracePeriodEnd.setDate(gracePeriodEnd.getDate() + 600);
-    const isInGracePeriod = today > originalExpiry && today <= gracePeriodEnd;
+    const today = getLocalDate();
+    const originalExpiry = battery.warrantyExpiry || '';
+    const gracePeriodEnd = originalExpiry ? new Date(`${originalExpiry}T00:00:00`) : null;
+    gracePeriodEnd?.setDate(gracePeriodEnd.getDate() + 60);
+    const gracePeriodEndString = gracePeriodEnd
+      ? `${gracePeriodEnd.getFullYear()}-${String(gracePeriodEnd.getMonth() + 1).padStart(2, '0')}-${String(gracePeriodEnd.getDate()).padStart(2, '0')}`
+      : '';
+    const isInGracePeriod = !!originalExpiry && today > originalExpiry && today <= gracePeriodEndString;
 
     // Update current battery
     await this.run(
@@ -1920,7 +2065,9 @@ export class Database {
 
     // ✅ Bug #3: CASCADE - Update all replacement batteries in the chain
     let currentBatteryId = battery.nextBatteryId;
-    while (currentBatteryId) {
+    const visitedReplacementIds = new Set<string>();
+    while (currentBatteryId && !visitedReplacementIds.has(currentBatteryId)) {
+      visitedReplacementIds.add(currentBatteryId);
       const nextBattery = await this.getBattery(currentBatteryId);
       if (!nextBattery) break;
 
@@ -1931,28 +2078,13 @@ export class Database {
       );
 
       if (replacementRecord[0]) {
-        // Calculate remaining warranty from the replacement date
-        // Use the corrected sale date as the base, calculate how much warranty was left
-        const replacementDate = new Date(replacementRecord[0].replacementDate);
-        const correctedSaleDate = new Date(actualSaleDate);
-        const originalExpiryFromCorrected = new Date(correctedSaleDate);
-        originalExpiryFromCorrected.setMonth(originalExpiryFromCorrected.getMonth() + warrantyMonths);
-
-        // Calculate remaining months at time of replacement
-        const monthsUsed = Math.floor((replacementDate.getTime() - correctedSaleDate.getTime()) / (1000 * 60 * 60 * 24 * 30));
-        const remainingMonths = Math.max(0, warrantyMonths - monthsUsed);
-
-        // New expiry for replacement battery
-        const newReplacementExpiry = new Date(replacementDate);
-        newReplacementExpiry.setMonth(newReplacementExpiry.getMonth() + remainingMonths);
-
         await this.run(
           `UPDATE batteries SET
     warrantyExpiry = ?,
       actualSaleDate = ?,
       warrantyCalculationBase = 'ACTUAL_SALE'
         WHERE id = ? `,
-          [newReplacementExpiry.toISOString().split('T')[0], actualSaleDate, currentBatteryId]
+          [newExpiryStr, actualSaleDate, currentBatteryId]
         );
       }
 

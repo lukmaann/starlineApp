@@ -4,7 +4,7 @@ import { Battery, Replacement, Dealer, BatteryStatus, Sale } from '../types';
 import { Database } from '../db';
 import { AuthSession } from '../utils/AuthSession';
 import { WarrantyCalculator } from '../utils/warrantyCalculator';
-import { formatDate } from '../utils';
+import { formatDate, isDateOnlyExpired } from '../utils';
 import { Printer, Store, User, Zap, ArrowRightLeft, CheckCircle2, CreditCard } from 'lucide-react';
 import { Button } from './ui/button';
 
@@ -148,14 +148,15 @@ const BatteryReportTemplate: React.FC<{
                 <section className="report-section" style={{ marginBottom: '0' }}>
                     <h2 className="section-title">Replacement transactions</h2>
                     <table className="report-table">
-                        <thead><tr><th style={{ width: '36%' }}>Battery exchange</th><th style={{ width: '18%' }}>Replaced on</th><th style={{ width: '18%' }}>Given by</th><th style={{ width: '28%' }}>Settlement / evidence</th></tr></thead>
+                        <thead><tr><th style={{ width: '30%' }}>Battery exchange</th><th style={{ width: '18%' }}>Old battery received</th><th style={{ width: '14%' }}>Given by</th><th style={{ width: '38%' }}>Settlement / evidence</th></tr></thead>
                         <tbody>
                             {replacements.length ? replacements.map((rep, index) => {
                                 const givenBy = rep.settlementType === 'DIRECT' ? 'Factory' : 'Dealer';
-                                const settlement = rep.settlementType === 'DIRECT' ? 'Direct factory exchange' : rep.settlementType === 'STOCK' ? `Dealer stock${rep.replenishmentBatteryId ? ` · ${rep.replenishmentBatteryId}` : ''}` : `${rep.paidInAccount ? 'Credit settled' : 'Credit pending'}${rep.settlementDate ? ` · ${formatDate(rep.settlementDate)}` : ''}`;
+                                const settledOn = rep.settlementDate || (rep.settlementType === 'DIRECT' ? rep.replacementDate : '');
+                                const settlement = rep.settlementType === 'DIRECT' ? `Direct factory exchange · ${formatDate(settledOn)}` : rep.settlementType === 'STOCK' ? `Dealer stock${rep.replenishmentBatteryId ? ` · ${rep.replenishmentBatteryId}` : ''} · ${formatDate(settledOn)}` : `${rep.paidInAccount ? 'Credit settled' : 'Credit pending'}${settledOn ? ` · ${formatDate(settledOn)}` : ''}`;
                                 return <tr className="avoid-row" key={`${rep.id}-${index}`}>
                                     <td><span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{rep.oldBatteryId}</span><span className="muted"> → </span><span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{rep.newBatteryId}</span></td>
-                                    <td>{formatDate(rep.replacementDate)}</td><td>{givenBy}</td><td>{settlement}</td>
+                                    <td>{rep.oldBatteryReceivedDate ? formatDate(rep.oldBatteryReceivedDate) : 'Not received'}</td><td>{givenBy}</td><td>{settlement}</td>
                                 </tr>;
                             }) : <tr><td colSpan={4} className="muted" style={{ textAlign: 'center' }}>No replacement transactions recorded.</td></tr>}
                         </tbody>
@@ -322,14 +323,14 @@ const BatteryReportTemplate: React.FC<{
                                     ) : rep.replenishmentBatteryId ? (
                                         <div className="flex items-center gap-2 text-indigo-700">
                                             <CheckCircle2 size={12} />
-                                            <span className="text-[10px] font-bold">Factory sent unit <span className="font-mono bg-indigo-50 px-1 rounded">{rep.replenishmentBatteryId}</span> to Shop on {formatDate(rep.settlementDate || rep.replacementDate)}</span>
+                                            <span className="text-[10px] font-bold">Factory sent unit <span className="font-mono bg-indigo-50 px-1 rounded">{rep.replenishmentBatteryId}</span> to Shop on {formatDate(rep.settlementDate)}</span>
                                         </div>
                                     ) : (
                                         <div className="flex items-center gap-2">
                                             {rep.paidInAccount ? (
                                                 <div className="flex items-center gap-2 text-emerald-700">
                                                     <CreditCard size={12} />
-                                                    <span className="text-[10px] font-bold">Paid in account on {formatDate(rep.settlementDate || rep.replacementDate)}</span>
+                                                    <span className="text-[10px] font-bold">Paid in account on {formatDate(rep.settlementDate)}</span>
                                                 </div>
                                             ) : (
                                                 <div className="flex items-center gap-2 text-rose-600">
@@ -359,7 +360,7 @@ const BatteryReportTemplate: React.FC<{
 
 
 const BatteryReportSheet: React.FC<BatteryReportSheetProps> = ({ battery, lineage, replacements, lineageSales, dealers, saleDate, onPrint }) => {
-    const isExpired = battery.warrantyExpiry ? new Date() > new Date(battery.warrantyExpiry) : false;
+    const isExpired = isDateOnlyExpired(battery.warrantyExpiry);
     const isReplacement = !!battery.previousBatteryId;
     const originalBattery = lineage.find(b => b.status === BatteryStatus.MANUFACTURED) || lineage[0];
     const effectiveSaleDate = battery.actualSaleDate || originalBattery?.actualSaleDate || (saleDate !== 'STOCK' ? saleDate : null);

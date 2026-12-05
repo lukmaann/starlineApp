@@ -113,6 +113,7 @@ function initDatabase(config) {
         newBatteryId TEXT,
         dealerId TEXT,
         replacementDate TEXT,
+        oldBatteryReceivedDate TEXT,
         reason TEXT,
         problemDescription TEXT,
         warrantyCardStatus TEXT,
@@ -422,6 +423,30 @@ function initDatabase(config) {
     } catch (err) {
       if (!err.message.includes('duplicate column')) {
         console.error('Migration warning for settlementDate:', err.message);
+      }
+    }
+
+    // Migration: Record when the dealer received the old battery. Existing
+    // exchanges predate this field, so treat their exchange date as received
+    // only during the one-time column creation. New NULL values remain pending.
+    try {
+      const replacementCols = db.prepare(`PRAGMA table_info(replacements)`).all();
+      if (!replacementCols.some((column) => column.name === 'oldBatteryReceivedDate')) {
+        db.exec(`ALTER TABLE replacements ADD COLUMN oldBatteryReceivedDate TEXT`);
+        db.exec(`UPDATE replacements SET oldBatteryReceivedDate = replacementDate WHERE oldBatteryReceivedDate IS NULL`);
+        console.log('Migration: Added and populated oldBatteryReceivedDate column');
+      }
+    } catch (err) {
+      console.error('Migration warning for oldBatteryReceivedDate:', err.message);
+    }
+
+    // Migration: Keep expected return dates separate from warranty activation dates.
+    try {
+      db.exec(`ALTER TABLE batteries ADD COLUMN pendingReturnDate TEXT`);
+      console.log('Migration: Added pendingReturnDate column to batteries table');
+    } catch (err) {
+      if (!err.message.includes('duplicate column')) {
+        console.error('Migration warning for pendingReturnDate:', err.message);
       }
     }
 

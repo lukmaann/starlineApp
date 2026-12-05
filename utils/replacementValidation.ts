@@ -69,6 +69,7 @@ export const validateReplacementStart = ({
   }
 
   if (!newBattery) return { allowed: true };
+  const newBatteryStatus = String(newBattery.status || '').trim().toUpperCase();
 
   if (isCustomerSold(newBattery, newSale)) {
     return {
@@ -81,7 +82,7 @@ export const validateReplacementStart = ({
   }
 
   if (
-    newBattery.status === BatteryStatus.REPLACEMENT ||
+    newBatteryStatus === BatteryStatus.REPLACEMENT ||
     !!newBattery.previousBatteryId ||
     !!newBattery.nextBatteryId
   ) {
@@ -93,7 +94,9 @@ export const validateReplacementStart = ({
     };
   }
 
-  if (dealersDiffer(newBattery.dealerId, oldBattery.dealerId)) {
+  // A dealerId on a MANUFACTURED unit can be leftover metadata; only an
+  // ACTIVE unit represents dealer-owned stock for cross-dealer validation.
+  if (newBatteryStatus === BatteryStatus.ACTIVE && dealersDiffer(newBattery.dealerId, oldBattery.dealerId)) {
     return {
       allowed: false,
       reason: 'NEW_DEALER_MISMATCH',

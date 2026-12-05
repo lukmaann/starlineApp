@@ -4,6 +4,7 @@ import Navigation from './components/Navigation';
 import Scanner from './pages/Scanner';
 import Dealers from './pages/Dealers';
 import Settlements from './pages/Settlements';
+import OldBatteryReturns from './pages/OldBatteryReturns';
 import Controls from './pages/Controls';
 import Login from './pages/Login';
 import Backup from './pages/Backup';
@@ -462,6 +463,9 @@ const App: React.FC = () => {
           />
         ) : <Scanner initialSearch={null} onSearchHandled={() => { }} initialState={null} onStateChange={() => { }} active={true} onOpenDealers={openDealerDetail} onOpenDealerProfile={openDealerProfile} />;
 
+      case 'old-battery-returns':
+        return isAdmin ? <OldBatteryReturns /> : <Scanner initialSearch={null} onSearchHandled={() => { }} initialState={null} onStateChange={() => { }} active={true} onOpenDealers={openDealerDetail} onOpenDealerProfile={openDealerProfile} />;
+
       case 'controls':
         return isAdmin ? <Controls active={activeTab === 'controls'} /> : <Scanner initialSearch={null} onSearchHandled={() => { }} initialState={null} onStateChange={() => { }} active={true} onOpenDealers={openDealerDetail} onOpenDealerProfile={openDealerProfile} />;
 
@@ -495,6 +499,8 @@ const App: React.FC = () => {
         return 'Dealers';
       case 'settlements':
         return 'Settlements';
+      case 'old-battery-returns':
+        return 'Old Battery Returns';
       case 'controls':
         return 'Settings';
       case 'batches':

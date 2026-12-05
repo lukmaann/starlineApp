@@ -25,6 +25,7 @@ export interface SettlementTarget {
     id: string;
     oldBatteryId: string;
     dealerName: string;
+    replacementDate: string;
 }
 
 interface SettlementWizardProps {
@@ -68,6 +69,12 @@ export const SettlementWizard: React.FC<SettlementWizardProps> = ({ isOpen, onCl
     if (!isOpen || !target) return null;
 
     const handleNext = () => {
+        if (step === 1 && (!settlementDate || settlementDate < target!.replacementDate || settlementDate > getLocalDate())) {
+            window.dispatchEvent(new CustomEvent('app-notify', {
+                detail: { message: 'Settlement date must be between the replacement date and today.', type: 'error' }
+            }));
+            return;
+        }
         if (step === 1 && resolutionMode === 'STOCK' && !newSerial.trim()) {
             window.dispatchEvent(new CustomEvent('app-notify', {
                 detail: { message: 'Please enter a new battery serial', type: 'error' }
@@ -214,6 +221,8 @@ export const SettlementWizard: React.FC<SettlementWizardProps> = ({ isOpen, onCl
                                     <Calendar className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400" size={16} />
                                     <input 
                                         type="date"
+                                        min={target.replacementDate}
+                                        max={getLocalDate()}
                                         className="w-full pl-11 pr-4 py-3 bg-slate-50 border-2 border-slate-100 rounded-2xl font-bold text-sm text-slate-900 outline-none focus:bg-white focus:border-slate-900 transition-all uppercase"
                                         value={settlementDate}
                                         onChange={e => setSettlementDate(e.target.value)}

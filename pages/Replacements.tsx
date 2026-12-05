@@ -43,6 +43,8 @@ const Replacements: React.FC = () => {
   const [cardReturned, setCardReturned] = useState(false);
   const [paidInAccount, setPaidInAccount] = useState(false);
   const [soldDate, setSoldDate] = useState('');
+  const [oldBatteryReturned, setOldBatteryReturned] = useState(false);
+  const [oldBatteryReceivedDate, setOldBatteryReceivedDate] = useState('');
 
   useEffect(() => {
     const loadDealers = async () => {
@@ -62,6 +64,9 @@ const Replacements: React.FC = () => {
   const sourceSale = asset?.originalSale || asset?.sale;
   const warranty = useMemo(() => asset ? WarrantyCalculator.calculate(asset.battery) : null, [asset]);
   const oldBattery = asset?.battery;
+  const earliestManufactureDate = asset?.lineage?.length
+    ? asset.lineage.map(item => item.manufactureDate).filter(Boolean).sort()[0]
+    : oldBattery?.manufactureDate;
 
   const resetExchange = () => {
     setAsset(null);
@@ -75,6 +80,8 @@ const Replacements: React.FC = () => {
     setCardReturned(false);
     setPaidInAccount(false);
     setSoldDate('');
+    setOldBatteryReturned(false);
+    setOldBatteryReceivedDate('');
   };
 
   const lookupOldBattery = async (event: React.FormEvent) => {
@@ -121,6 +128,8 @@ const Replacements: React.FC = () => {
     if (!dealerId || !dealers.some(item => item.id === dealerId)) return setFormError('Choose a valid servicing dealer.');
     if (!soldDate) return setFormError('Enter the original sale date shown on the warranty card.');
     if (soldDate > getLocalDate()) return setFormError('The original sale date cannot be in the future.');
+    if (earliestManufactureDate && soldDate < earliestManufactureDate) return setFormError('The original sale date cannot be before the battery manufacture date.');
+    if (oldBatteryReturned && (!oldBatteryReceivedDate || oldBatteryReceivedDate > getLocalDate())) return setFormError('Enter a valid old battery received date no later than today.');
 
     setIsCheckingStock(true);
     try {
@@ -172,10 +181,13 @@ const Replacements: React.FC = () => {
         newBatteryId: newId,
         dealerId,
         replacementDate: getLocalDate(),
+        oldBatteryReceivedDate: oldBatteryReturned ? oldBatteryReceivedDate : undefined,
         reason,
         problemDescription: problemDescription.trim(),
         warrantyCardStatus: cardReturned ? 'RECEIVED' as WarrantyCardStatus : 'NOT_RECEIVED' as WarrantyCardStatus,
         paidInAccount,
+        settlementType: 'CREDIT',
+        settlementDate: paidInAccount ? getLocalDate() : undefined,
         soldDate
       };
 
@@ -254,7 +266,9 @@ const Replacements: React.FC = () => {
                 <div><label className={labelClass} htmlFor="new-battery-id">New battery serial number</label><input id="new-battery-id" required value={newBatteryId} onChange={event => setNewBatteryId(event.target.value.toUpperCase())} placeholder="Scan or type new serial" className={`${inputClass} font-mono uppercase`} /></div>
                 <div><label className={labelClass} htmlFor="servicing-dealer">Inherited dealer</label><input id="servicing-dealer" readOnly value={dealer?.name || dealerId} className={`${inputClass} bg-slate-50`} /><p className="mt-1 text-xs text-slate-500">The replacement stays with the old battery’s dealer.</p></div>
                 <div><label className={labelClass} htmlFor="failure-mode">Reason for replacement</label><select id="failure-mode" value={reason} onChange={event => setReason(event.target.value)} className={inputClass}>{FAILURE_MODES.map(item => <option key={item} value={item}>{item}</option>)}</select></div>
-                <div><label className={labelClass} htmlFor="original-sale-date">Original sale date</label><input id="original-sale-date" required type="date" max={getLocalDate()} value={soldDate} onChange={event => setSoldDate(event.target.value)} className={inputClass} /><p className="mt-1 text-xs text-slate-400">Used to calculate the replacement warranty.</p></div>
+                <div><label className={labelClass} htmlFor="original-sale-date">Original sale date</label><input id="original-sale-date" required type="date" min={earliestManufactureDate} max={getLocalDate()} value={soldDate} onChange={event => setSoldDate(event.target.value)} className={inputClass} /><p className="mt-1 text-xs text-slate-400">Used to calculate the replacement warranty.</p></div>
+                <fieldset className="md:col-span-2"><legend className={labelClass}>Has the dealer returned the old battery to the factory?</legend><div className="grid grid-cols-2 gap-2"><button type="button" aria-pressed={oldBatteryReturned} onClick={() => { setOldBatteryReturned(true); if (!oldBatteryReceivedDate) setOldBatteryReceivedDate(getLocalDate()); }} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${oldBatteryReturned ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-slate-200 text-slate-600'}`}>Yes, received</button><button type="button" aria-pressed={!oldBatteryReturned} onClick={() => { setOldBatteryReturned(false); setOldBatteryReceivedDate(''); }} className={`rounded-xl border px-4 py-3 text-sm font-semibold ${!oldBatteryReturned ? 'border-amber-400 bg-amber-50 text-amber-800' : 'border-slate-200 text-slate-600'}`}>No, still outstanding</button></div></fieldset>
+                {oldBatteryReturned && <div><label className={labelClass} htmlFor="old-battery-received-date">Factory received date</label><input id="old-battery-received-date" required type="date" max={getLocalDate()} value={oldBatteryReceivedDate} onChange={event => setOldBatteryReceivedDate(event.target.value)} className={inputClass} /></div>}
                 <div className="md:col-span-2"><label className={labelClass} htmlFor="replacement-notes">Notes <span className="font-normal text-slate-400">(optional)</span></label><textarea id="replacement-notes" rows={3} value={problemDescription} onChange={event => setProblemDescription(event.target.value)} placeholder="Add a short note about the fault" className={`${inputClass} resize-y`} /></div>
               </div>
               <div className="flex flex-col gap-3 rounded-xl bg-slate-50 p-4 sm:flex-row sm:items-center sm:justify-between">
@@ -271,6 +285,7 @@ const Replacements: React.FC = () => {
                 <div className="rounded-lg bg-white p-4"><p className="text-xs font-semibold text-slate-400">Old battery</p><p className="mt-1 font-mono font-bold text-slate-900">{oldBattery.id}</p></div>
                 <div className="rounded-lg bg-white p-4"><p className="text-xs font-semibold text-slate-400">New battery</p><p className="mt-1 font-mono font-bold text-blue-700">{newBatteryId.trim().toUpperCase()}</p></div>
                 <div className="rounded-lg bg-white p-4"><p className="text-xs font-semibold text-slate-400">Dealer</p><p className="mt-1 font-semibold text-slate-900">{dealer?.name || dealerId}</p></div>
+                <div className="rounded-lg bg-white p-4"><p className="text-xs font-semibold text-slate-400">Old battery returned to factory</p><p className="mt-1 font-semibold text-slate-900">{oldBatteryReturned ? formatDate(oldBatteryReceivedDate) : 'Not received · added to return tracking'}</p></div>
                 <div className="rounded-lg bg-white p-4"><p className="text-xs font-semibold text-slate-400">Reason · original sale</p><p className="mt-1 font-semibold text-slate-900">{reason} · {formatDate(soldDate)}</p></div>
                 <div className="rounded-lg bg-white p-4 sm:col-span-2"><p className="text-xs font-semibold text-slate-400">Warranty card · dealer account</p><p className="mt-1 font-semibold text-slate-900">{cardReturned ? 'Collected' : 'Not collected'} · {paidInAccount ? 'Settled' : 'Pending'}</p></div>
               </div>

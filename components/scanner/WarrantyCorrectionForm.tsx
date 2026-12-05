@@ -1,6 +1,6 @@
 import React from 'react';
 import { Calendar, X, CheckCircle2, CheckCircle, Loader2 } from 'lucide-react';
-import { formatDate } from '../../utils';
+import { formatDate, getLocalDate } from '../../utils';
 import { WarrantyCalculator } from '../../utils/warrantyCalculator';
 import { WarrantyStatus } from '../../types';
 
@@ -80,7 +80,7 @@ export const WarrantyCorrectionForm: React.FC<WarrantyCorrectionFormProps> = ({
                             className="w-full px-4 py-2 border-2 border-amber-300 rounded-lg font-bold text-lg text-slate-900 focus:border-amber-500 focus:outline-none transition-all"
                             value={correctedSaleDate}
                             onChange={(e) => handleDateCorrectionChange(e.target.value)}
-                            max={new Date().toISOString().split('T')[0]}
+                            max={getLocalDate()}
                         />
                     </div>
                 </div>

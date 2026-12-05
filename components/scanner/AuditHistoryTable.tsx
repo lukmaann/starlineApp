@@ -1,6 +1,6 @@
 import React from 'react';
 import { History, AlertCircle, FileText, CheckCircle2, Clock, X } from 'lucide-react';
-import { formatDate } from '../../utils';
+import { formatDate, isDateOnlyExpired } from '../../utils';
 import { BatteryStatus, Dealer } from '../../types';
 
 interface AuditHistoryTableProps {
@@ -37,7 +37,7 @@ export const AuditHistoryTable: React.FC<AuditHistoryTableProps> = ({
                             <th className="px-6 py-4 whitespace-nowrap">Replaced By</th>
                             <th className="px-6 py-4 whitespace-nowrap">Dispatched to Dealer</th>
                             <th className="px-6 py-4 whitespace-nowrap">Sold to Customer</th>
-                            <th className="px-6 py-4 whitespace-nowrap">Replaced On</th>
+                            <th className="px-6 py-4 whitespace-nowrap">Old Battery Received</th>
                             <th className="px-6 py-4 whitespace-nowrap">Settlement</th>
                             <th className="px-6 py-4 whitespace-nowrap">Status</th>
                             <th className="px-6 py-4 whitespace-nowrap">Outcome / Evidence</th>
@@ -52,7 +52,7 @@ export const AuditHistoryTable: React.FC<AuditHistoryTableProps> = ({
                             const isFirst = index === 0;
                             const isLast = index === activeAsset.lineage.length - 1;
 
-                            const itemExpired = item.warrantyExpiry ? new Date() > new Date(item.warrantyExpiry) : false;
+                            const itemExpired = isDateOnlyExpired(item.warrantyExpiry);
 
                             // Determine when customer received this battery
                             let customerReceivedDate;
@@ -110,7 +110,7 @@ export const AuditHistoryTable: React.FC<AuditHistoryTableProps> = ({
                                     </td>
 
                                     <td className="px-6 py-5 font-bold text-slate-500 text-xs mono whitespace-nowrap">
-                                        {next ? formatDate(next.replacementDate) : '-'}
+                                        {next ? (next.oldBatteryReceivedDate ? formatDate(next.oldBatteryReceivedDate) : 'Not received') : '-'}
                                     </td>
 
                                     <td className="px-6 py-5 whitespace-nowrap">

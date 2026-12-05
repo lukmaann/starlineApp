@@ -14,7 +14,7 @@ import {
   ArrowDownCircle, HelpCircle, ArrowRightLeft, AlertOctagon,
   ShieldQuestion, CheckCircle2, FileCheck, ClipboardList, Activity, ChevronDown, Edit, Trash2
 } from 'lucide-react';
-import { formatDate, getLocalDate } from '../utils';
+import { addMonthsToDateOnly, formatDate, getLocalDate, isDateOnlyExpired } from '../utils';
 import { StatusDisplay } from '../components/StatusDisplay';
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet';
 import BatteryReportSheet from '../components/BatteryReportSheet';
@@ -113,6 +113,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
     warrantyCardStatus: 'RECEIVED' as WarrantyCardStatus,
     replacementDate: getLocalDate(),
     soldDate: '',
+    oldBatteryReturnStatus: 'NOT_RECEIVED' as 'RECEIVED' | 'NOT_RECEIVED',
+    oldBatteryReceivedDate: '',
     paidInAccount: false,
     replenishmentBatteryId: '',
     settlementMethod: 'CREDIT' as 'CREDIT' | 'STOCK' | 'DIRECT'
@@ -311,6 +313,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
       newBatteryId: '',
       dealerId: asset.battery.dealerId || asset.originalSale?.dealerId || asset.sale?.dealerId || prev.dealerId,
       reason: reason || prev.reason,
+      oldBatteryReturnStatus: 'NOT_RECEIVED',
+      oldBatteryReceivedDate: '',
       soldDate: asset.battery.actualSaleDate || asset.originalSale?.saleDate || asset.sale?.saleDate || asset.battery.activationDate || '',
       warrantyCardStatus: asset.battery.warrantyCardStatus || 'RECEIVED'
     }));
@@ -445,6 +449,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
           ...prev,
           newBatteryId: cleanNew,
           dealerId: data.battery.dealerId || data.originalSale?.dealerId || data.sale?.dealerId || prev.dealerId || 'CENTRAL',
+          oldBatteryReturnStatus: 'NOT_RECEIVED',
+          oldBatteryReceivedDate: '',
           soldDate: data.battery.actualSaleDate || data.originalSale?.saleDate || data.sale?.saleDate || data.battery.activationDate || '',
           warrantyCardStatus: data.battery.warrantyCardStatus || 'RECEIVED'
         }));
@@ -734,15 +740,16 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         }
 
         // Allow if it's in a valid state for assignment (MANUFACTURED or ACTIVE in dealer stock)
-        const validStates = [BatteryStatus.MANUFACTURED, BatteryStatus.ACTIVE];
-        if (!validStates.includes(newUnitCheck.battery.status)) {
+        const status = String(newUnitCheck.battery.status || '').trim().toUpperCase();
+        const validStates = [BatteryStatus.MANUFACTURED, BatteryStatus.ACTIVE].map(value => value.toUpperCase());
+        if (!validStates.includes(status)) {
           notify(`Stock Conflict: ID ${newUnitId} is ${newUnitCheck.battery.status}. Cannot use as replacement.`, 'error');
           return;
         }
 
-        // ✅ BUG FIX: Cross-Dealer Validation
-        // If the unit is already assigned to a dealer (e.g. ACTIVE stock), it MUST belong to the SAME dealer
-        if (newUnitCheck.battery.dealerId && newUnitCheck.battery.dealerId !== replacementAsset.battery.dealerId) {
+        // Only ACTIVE units are dealer-owned stock. Manufactured units may carry
+        // a stale dealerId and remain eligible for assignment to this dealer.
+        if (status === BatteryStatus.ACTIVE && newUnitCheck.battery.dealerId && newUnitCheck.battery.dealerId !== replacementAsset.battery.dealerId) {
           const ownerName = dealers.find(d => d.id === newUnitCheck.battery.dealerId)?.name || 'Another Dealer';
           notify(`Stock Conflict: Unit belongs to ${ownerName}. Cannot exchange.`, 'error');
           return;
@@ -928,76 +935,14 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
       || 'CENTRAL';
 
     try {
-      // 1. Create the new battery record first (Fresh Stock)
-      // We clone the physical specs (Model/Capacity) from the old unit
-      // 1. Create OR Update the new battery record (Fresh Stock or Stock Transfer)
-      // If it exists, we update strict fields. If new, we create.
-      const existingNewUnit = await Database.getBattery(newUnitId);
-
-      if (existingNewUnit) {
-        // Update existing unit to link it as a replacement
-        await Database.run(
-          `UPDATE batteries SET
-              replacementCount = ?,
-              originalBatteryId = ?,
-              status = 'MANUFACTURED' -- Temporarily set to MANUFACTURED so addReplacement logic can activate it correctly
-            WHERE id = ?`,
-          [
-            (replacementAsset.battery.replacementCount || 0) + 1,
-            replacementAsset.battery.originalBatteryId || replacementAsset.battery.id,
-            newUnitId
-          ]
-        );
-      } else {
-        // Create new
-        await Database.addBattery({
-          id: newUnitId,
-          model: replacementAsset.battery.model,
-          capacity: replacementAsset.battery.capacity,
-          manufactureDate: getLocalDate(),
-          status: BatteryStatus.MANUFACTURED,
-          replacementCount: (replacementAsset.battery.replacementCount || 0) + 1, // ✅ Bug #7: Increment count
-          warrantyMonths: replacementAsset.battery.warrantyMonths,
-          dealerId: replacementDealerId,
-          originalBatteryId: replacementAsset.battery.originalBatteryId || replacementAsset.battery.id // ✅ Bug #1: Track original battery
-        });
-      }
-
-      // 1.5 Handle Replenishment Unit (If STOCK method)
-      // Check if unit exists - if not create it (Fresh Stock behavior), if yes update it
-      if (replacementData.settlementMethod === 'STOCK' && replacementData.replenishmentBatteryId) {
-        const replId = replacementData.replenishmentBatteryId.toUpperCase().trim();
-        const existingRepl = await Database.getBattery(replId);
-
-        if (existingRepl) {
-          // Existing unit: Mark as Active (Dispatched to Dealer)
-          await Database.run(
-            `UPDATE batteries SET status = 'ACTIVE', dealerId = ? WHERE id = ?`,
-            [replacementDealerId, replId]
-          );
-        } else {
-          // New Unit (Not in DB): Create it and mark Active
-          await Database.addBattery({
-            id: replId,
-            model: replacementAsset.battery.model,
-            capacity: replacementAsset.battery.capacity,
-            manufactureDate: getLocalDate(),
-            status: BatteryStatus.ACTIVE, // Created and immediately Active (Dispatched)
-            replacementCount: 0,
-            warrantyMonths: replacementAsset.battery.warrantyMonths,
-            dealerId: replacementDealerId
-          });
-        }
-      }
-
-      // 2. Execute the official Swap Protocol
+      // The database writes the replacement, its stock assignment, and the
+      // replenishment unit in one transaction so a failed exchange leaves no
+      // orphan battery records.
       // Calculate new expiry based on soldDate
       let finalExpiry = replacementAsset.sale?.warrantyExpiry || replacementAsset.battery.warrantyExpiry;
       if (replacementData.soldDate) {
         const months = replacementAsset.battery.warrantyMonths || 24;
-        const newExp = new Date(replacementData.soldDate);
-        newExp.setMonth(newExp.getMonth() + months);
-        finalExpiry = newExp.toISOString().split('T')[0];
+        finalExpiry = addMonthsToDateOnly(replacementData.soldDate, months);
       }
 
       const replacement: Replacement = {
@@ -1009,6 +954,9 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         reason: replacementData.reason,
         problemDescription: replacementData.problemDescription,
         warrantyCardStatus: replacementData.warrantyCardStatus,
+        oldBatteryReceivedDate: replacementData.oldBatteryReturnStatus === 'RECEIVED'
+          ? (replacementData.oldBatteryReceivedDate || replacementData.replacementDate)
+          : undefined,
         paidInAccount: replacementData.settlementMethod === 'CREDIT' ? replacementData.paidInAccount : (replacementData.settlementMethod === 'DIRECT' ? true : false),
         replenishmentBatteryId: replacementData.settlementMethod === 'STOCK' ? replacementData.replenishmentBatteryId : undefined,
         settlementType: replacementData.settlementMethod
@@ -1051,6 +999,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         replacementDate: getLocalDate(),
         warrantyCardStatus: 'RECEIVED',
         soldDate: '',
+        oldBatteryReturnStatus: 'NOT_RECEIVED',
+        oldBatteryReceivedDate: '',
         paidInAccount: false,
         replenishmentBatteryId: '',
         settlementMethod: 'CREDIT'
@@ -1065,7 +1015,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
     } catch (e) {
       console.error(e);
       await Database.logActivity('EXCHANGE_FAILED', `Exchange failed for ${replacementAsset.battery.id}`, { error: String(e) });
-      notify('Exchange failed during write protocol', 'error');
+      notify(`Exchange failed: ${e instanceof Error ? e.message : String(e)}`, 'error');
     } finally {
       setIsActionLoading(false);
     }
@@ -1178,7 +1128,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
     }
   };
 
-  const isExpired = activeAsset?.battery?.warrantyExpiry ? new Date() > new Date(activeAsset.battery.warrantyExpiry) : false;
+  const isExpired = isDateOnlyExpired(activeAsset?.battery?.warrantyExpiry);
   const pendingSettlement = useMemo(() => {
     if (!activeAsset?.battery?.id || !activeAsset?.replacements?.length) return null;
 
@@ -1531,7 +1481,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
               setResolvingSettlement({
                 id: pendingSettlement.id,
                 dealerName: dealers.find(d => d.id === pendingSettlement.dealerId)?.name || 'Dealer',
-                oldBatteryId: pendingSettlement.oldBatteryId
+                oldBatteryId: pendingSettlement.oldBatteryId,
+                replacementDate: pendingSettlement.replacementDate
               });
             }}
             onMoveDealer={() => {

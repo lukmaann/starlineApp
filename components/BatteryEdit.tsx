@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Database } from '../db';
 import { scheduleUndoableAction } from '../utils/undoToast';
 import { Battery, BatteryModel, BatteryStatus, Replacement, Sale, WarrantyCardStatus } from '../types';
-import { getLocalDate, formatDate } from '../utils';
+import { getLocalDate, formatDate, isValidDateOnly } from '../utils';
 import {
     Save, ShieldCheck, X, User, Phone,
     CreditCard, CheckCircle2, AlertCircle, Loader2,
@@ -311,6 +311,12 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                 alert('Settlement date is required before marking this settlement as resolved.');
                 return;
             }
+            if (requiresSettlementDate && (!isValidDateOnly(formData.settlementDate)
+                || formData.settlementDate < activeAsset.replacement.replacementDate
+                || formData.settlementDate > getLocalDate())) {
+                alert('Settlement date must be between the replacement date and today.');
+                return;
+            }
 
             if (formData.settlementMethod === 'STOCK' && !formData.replenishmentBatteryId.trim()) {
                 alert('Replenishment Unit ID is required for stock settlement.');
@@ -372,7 +378,7 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                         replId,
                         formData.warrantyCardStatus,
                         formData.reason,
-                        formData.settlementDate ? formData.settlementDate : null, // ✅ FIX: Convert empty string to NULL
+                        formData.settlementDate && (formData.settlementMethod !== 'CREDIT' || formData.paidInAccount) ? formData.settlementDate : null,
                         activeAsset.replacement.id
                     ]
                 );
@@ -533,6 +539,8 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                                     <div className="flex items-center gap-1">
                                         <input
                                             type="date"
+                                            min={activeAsset.replacement.replacementDate}
+                                            max={getLocalDate()}
                                             className="px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-blue-500 transition-all uppercase"
                                             value={formData.settlementDate}
                                             onChange={(e) => setFormData({ ...formData, settlementDate: e.target.value })}

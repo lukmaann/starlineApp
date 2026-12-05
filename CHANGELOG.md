@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file.
 
+## [1.0.14] - 2026-12-05
+
+### Added
+- **Old Battery Return Tracking**: Record whether the dealer returned the old battery, capture its factory receipt date, and track outstanding returns in a dedicated page.
+- **Replacement Audit Dates**: Record dealer settlement dates and display old-battery receipt and settlement dates in history.
+
+### Fixed
+- **Warranty Dates**: Keep expiry dates consistent across date displays and status checks, including the full expiry day.
+- **Replacement Stock Validation**: Accept fresh manufactured stock with stale dealer metadata and normalize its status check before saving.
+- **Replacement Persistence**: Apply the return-date database migration before a write so exchanges can save with an existing database.
+- **Replacement Settlement Dates**: Persist the date when an account settlement is recorded.
+
 ## [1.0.13] - 2026-10-12
 
 ### Changed

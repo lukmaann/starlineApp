@@ -8,7 +8,7 @@ import {
   FileText, Activity, ShieldCheck, ChevronRight, Calendar,
   Printer, Shield, Hash, MapPin, BadgeCheck, Receipt
 } from 'lucide-react';
-import { formatDate } from '../utils';
+import { addMonthsToDateOnly, formatDate, getLocalDate } from '../utils';
 import DealerInlineSummary from '../components/DealerInlineSummary';
 
 const formatINR = (v: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(v);
@@ -223,7 +223,7 @@ const Sales: React.FC = () => {
     customer: '',
     phone: '',
     price: '',
-    date: new Date().toISOString().split('T')[0]
+    date: getLocalDate()
   });
 
   const load = async () => {
@@ -319,8 +319,7 @@ const Sales: React.FC = () => {
 
     setIsProcessing(true);
     // Reuse validated saleDateObj or re-parse if needed (it's the same)
-    const expiry = new Date(saleDateObj);
-    expiry.setMonth(expiry.getMonth() + (battery.warrantyMonths || 24));
+    const expiry = addMonthsToDateOnly(form.date, battery.warrantyMonths || 24);
 
     const netPrice = parseFloat(form.price);
     const gst = isBilled ? netPrice * 0.18 : 0;
@@ -341,7 +340,7 @@ const Sales: React.FC = () => {
       guaranteeCardReturned: true,
       paidInAccount: true,
       warrantyStartDate: form.date,
-      warrantyExpiry: expiry.toISOString().split('T')[0]
+      warrantyExpiry: expiry
     };
 
     await Database.addSale(saleRecord);
