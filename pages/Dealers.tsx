@@ -932,7 +932,7 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                                 <span className="text-xs font-bold text-slate-900 mono">{item.replenishmentBatteryId}</span>
                               </div>
                             ) : item.settlementType === 'DIRECT' ? (
-                              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded text-[9px] font-bold uppercase">Direct</span>
+                              <span className="px-2 py-0.5 bg-emerald-50 text-emerald-600 border border-emerald-200 rounded text-[9px] font-bold uppercase">Factory supplied</span>
                             ) : (
                               <button
                                 onClick={(e) => { e.stopPropagation(); handleOpenSettlement(item); }}

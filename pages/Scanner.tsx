@@ -117,6 +117,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
     oldBatteryReceivedDate: '',
     paidInAccount: false,
     replenishmentBatteryId: '',
+    settlementDate: getLocalDate(),
     settlementMethod: 'CREDIT' as 'CREDIT' | 'STOCK' | 'DIRECT'
   });
 
@@ -776,6 +777,10 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         notify('Please scan Replenishment Unit for Dealer', 'error');
         return;
       }
+      if (!replacementData.settlementDate || replacementData.settlementDate < replacementData.replacementDate || replacementData.settlementDate > getLocalDate()) {
+        notify('Enter a valid factory sent date between the replacement date and today.', 'error');
+        return;
+      }
 
       if (replId === replacementData.newBatteryId || replId === replacementAsset.battery.id) {
         notify('Replenishment unit cannot be same as faulty or customer unit', 'error');
@@ -959,6 +964,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
           : undefined,
         paidInAccount: replacementData.settlementMethod === 'CREDIT' ? replacementData.paidInAccount : (replacementData.settlementMethod === 'DIRECT' ? true : false),
         replenishmentBatteryId: replacementData.settlementMethod === 'STOCK' ? replacementData.replenishmentBatteryId : undefined,
+        settlementDate: replacementData.settlementMethod === 'STOCK' ? replacementData.settlementDate : undefined,
         settlementType: replacementData.settlementMethod
       };
       await Database.addReplacement(replacement, {
@@ -1003,6 +1009,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         oldBatteryReceivedDate: '',
         paidInAccount: false,
         replenishmentBatteryId: '',
+        settlementDate: getLocalDate(),
         settlementMethod: 'CREDIT'
       });
       setIsReplacing(false);

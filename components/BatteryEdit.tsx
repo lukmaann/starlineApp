@@ -585,9 +585,9 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                                         <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center ${formData.settlementMethod === 'DIRECT' ? 'border-emerald-600' : 'border-slate-300'}`}>
                                             {formData.settlementMethod === 'DIRECT' && <div className="w-2 h-2 rounded-full bg-emerald-600" />}
                                         </div>
-                                        <span className={`font-bold uppercase text-xs ${formData.settlementMethod === 'DIRECT' ? 'text-emerald-700' : 'text-slate-500'}`}>Direct Settlement</span>
+                                        <span className={`font-bold uppercase text-xs ${formData.settlementMethod === 'DIRECT' ? 'text-emerald-700' : 'text-slate-500'}`}>Settled by Factory</span>
                                     </div>
-                                    <p className="text-[10px] text-slate-400 font-medium pl-6">Immediate handover.</p>
+                                    <p className="text-[10px] text-slate-400 font-medium pl-6">Factory gave the replacement directly to the customer.</p>
                                 </label>
                             </div>
 

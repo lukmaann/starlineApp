@@ -79,7 +79,7 @@ const OldBatteryReturns: React.FC = () => {
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] text-left">
-            <thead><tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-4">Dealer</th><th className="px-5 py-4">Old battery</th><th className="px-5 py-4">Replacement</th><th className="px-5 py-4">Exchanged on</th><th className="px-5 py-4">Factory received date</th><th className="px-5 py-4">Action</th></tr></thead>
+            <thead><tr className="border-b border-slate-200 bg-slate-50 text-[10px] font-bold uppercase tracking-wider text-slate-500"><th className="px-5 py-4">Dealer</th><th className="px-5 py-4">Old battery</th><th className="px-5 py-4">Replacement</th><th className="px-5 py-4">Exchanged on</th><th className="px-5 py-4">Battery received date</th><th className="px-5 py-4">Action</th></tr></thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? <tr><td colSpan={6} className="py-16 text-center text-sm text-slate-500"><Loader2 className="mx-auto mb-2 animate-spin" />Loading return log…</td></tr>
                 : filtered.length ? filtered.map(record => <tr key={record.id} className="text-sm">

@@ -120,7 +120,7 @@ export const AuditHistoryTable: React.FC<AuditHistoryTableProps> = ({
                                                     {next.settlementType === 'DIRECT' ? (
                                                         <div className="flex flex-col">
                                                             <span className="text-[9px] font-bold text-emerald-600 uppercase tracking-wide flex items-center gap-1">
-                                                                <CheckCircle2 size={10} /> Direct Settlement
+                                                                <CheckCircle2 size={10} /> Factory supplied to customer
                                                             </span>
                                                             <span className="text-xs font-bold text-slate-700 mono">{next.newBatteryId}</span>
                                                         </div>

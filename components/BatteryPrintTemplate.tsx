@@ -101,7 +101,7 @@ const BatteryPrintTemplate: React.FC<BatteryPrintTemplateProps> = ({
                     <td className="py-1.5 px-2 border border-gray-300 align-top">
                         <div className="flex justify-between items-start gap-2">
                             <span className="font-bold text-gray-800 uppercase text-[9px] break-words">
-                                {item?.settlementType === 'DIRECT' ? 'Direct Swap' : item?.settlementType === 'STOCK' ? 'Stock Given' : 'Credit Note'}
+                                {item?.settlementType === 'DIRECT' ? 'Factory to Customer' : item?.settlementType === 'STOCK' ? 'Stock Given' : 'Credit Note'}
                             </span>
                             {item?.replenishmentBatteryId && (
                                 <span className="font-mono font-bold text-[9px] bg-gray-100 px-1 rounded border border-gray-200 break-all">{item.replenishmentBatteryId}</span>
