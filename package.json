@@ -1,6 +1,6 @@
 {
   "name": "starline-enterprise-registry",
-  "version": "1.0.15",
+  "version": "1.0.16",
   "description": "Professional hardware-driven warranty management system for Starline Batteries.",
   "main": "main.js",
   "scripts": {

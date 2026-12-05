@@ -311,10 +311,8 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                 alert('Settlement date is required before marking this settlement as resolved.');
                 return;
             }
-            if (requiresSettlementDate && (!isValidDateOnly(formData.settlementDate)
-                || formData.settlementDate < activeAsset.replacement.replacementDate
-                || formData.settlementDate > getLocalDate())) {
-                alert('Settlement date must be between the replacement date and today.');
+            if (requiresSettlementDate && !isValidDateOnly(formData.settlementDate)) {
+                alert('Enter a valid settlement date.');
                 return;
             }
 
@@ -539,8 +537,6 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                                     <div className="flex items-center gap-1">
                                         <input
                                             type="date"
-                                            min={activeAsset.replacement.replacementDate}
-                                            max={getLocalDate()}
                                             className="px-3 py-1 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-blue-500 transition-all uppercase"
                                             value={formData.settlementDate}
                                             onChange={(e) => setFormData({ ...formData, settlementDate: e.target.value })}

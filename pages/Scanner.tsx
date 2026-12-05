@@ -14,7 +14,7 @@ import {
   ArrowDownCircle, HelpCircle, ArrowRightLeft, AlertOctagon,
   ShieldQuestion, CheckCircle2, FileCheck, ClipboardList, Activity, ChevronDown, Edit, Trash2
 } from 'lucide-react';
-import { addMonthsToDateOnly, formatDate, getLocalDate, isDateOnlyExpired } from '../utils';
+import { addMonthsToDateOnly, formatDate, getLocalDate, isDateOnlyExpired, isValidDateOnly } from '../utils';
 import { StatusDisplay } from '../components/StatusDisplay';
 import { Sheet, SheetContent, SheetTrigger } from '../components/ui/sheet';
 import BatteryReportSheet from '../components/BatteryReportSheet';
@@ -777,8 +777,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         notify('Please scan Replenishment Unit for Dealer', 'error');
         return;
       }
-      if (!replacementData.settlementDate || replacementData.settlementDate < replacementData.replacementDate || replacementData.settlementDate > getLocalDate()) {
-        notify('Enter a valid factory sent date between the replacement date and today.', 'error');
+      if (!isValidDateOnly(replacementData.settlementDate)) {
+        notify('Enter a valid battery sent date.', 'error');
         return;
       }
 
