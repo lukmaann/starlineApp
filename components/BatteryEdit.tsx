@@ -220,7 +220,9 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                         replenishmentBatteryId: incomingReplacement?.replenishmentBatteryId || '',
                         warrantyCardStatus: incomingReplacement?.warrantyCardStatus || 'RECEIVED',
                         reason: incomingReplacement?.reason || '',
-                        settlementDate: incomingReplacement?.settlementDate || ''
+                        settlementDate: incomingReplacement?.settlementType === 'STOCK'
+                            ? incomingReplacement.settlementDate || incomingReplacement.replacementDate || ''
+                            : incomingReplacement?.settlementDate || ''
                     });
                 }
             } catch (error) {
@@ -272,7 +274,7 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                 changes.push({ field: 'Replacement Reason', old: activeAsset.replacement.reason || '(empty)', new: formData.reason || '(empty)' });
             }
             if ((activeAsset.replacement.settlementDate || '') !== formData.settlementDate) {
-                changes.push({ field: 'Settlement Date', old: activeAsset.replacement.settlementDate || '(empty)', new: formData.settlementDate || '(empty)' });
+                changes.push({ field: formData.settlementMethod === 'STOCK' ? 'Exchange Date' : 'Settlement Date', old: activeAsset.replacement.settlementType === 'STOCK' ? (activeAsset.replacement.settlementDate || activeAsset.replacement.replacementDate || '(empty)') : (activeAsset.replacement.settlementDate || '(empty)'), new: formData.settlementDate || '(empty)' });
             }
         }
 
@@ -368,7 +370,8 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                         replenishmentBatteryId = ?,
                         warrantyCardStatus = ?,
                         reason = ?,
-                        settlementDate = ?
+                        settlementDate = ?,
+                        replacementDate = CASE WHEN ? = 'STOCK' THEN ? ELSE replacementDate END
                      WHERE id = ?`,
                     [
                         formData.settlementMethod,
@@ -377,9 +380,18 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                         formData.warrantyCardStatus,
                         formData.reason,
                         formData.settlementDate && (formData.settlementMethod !== 'CREDIT' || formData.paidInAccount) ? formData.settlementDate : null,
+                        formData.settlementMethod,
+                        formData.settlementDate,
                         activeAsset.replacement.id
                     ]
                 );
+
+                if (formData.settlementMethod === 'STOCK' && formData.settlementDate) {
+                    await Database.run(
+                        'UPDATE batteries SET activationDate = ? WHERE id = ? OR id = ?',
+                        [formData.settlementDate, activeAsset.replacement.newBatteryId, formData.replenishmentBatteryId]
+                    );
+                }
             }
 
             if (pendingChanges.length > 0) {
@@ -533,7 +545,7 @@ const BatteryEdit: React.FC<BatteryEditProps> = ({ batteryId, onClose, onUpdate 
                                     <Store size={18} className="text-blue-600" /> Dealer Settlement (Editing)
                                 </h4>
                                 <div className="flex items-center gap-2">
-                                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Settlement Date:</label>
+                                    <label className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">{formData.settlementMethod === 'STOCK' ? 'Exchange Date:' : 'Settlement Date:'}</label>
                                     <div className="flex items-center gap-1">
                                         <input
                                             type="date"

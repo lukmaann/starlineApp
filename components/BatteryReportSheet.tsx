@@ -153,7 +153,7 @@ const BatteryReportTemplate: React.FC<{
                             {replacements.length ? replacements.map((rep, index) => {
                                 const givenBy = rep.settlementType === 'DIRECT' ? 'Factory' : 'Dealer';
                                 const settledOn = rep.settlementDate || (rep.settlementType === 'DIRECT' ? rep.replacementDate : '');
-                                const settlement = rep.settlementType === 'DIRECT' ? `Factory supplied replacement to customer · ${formatDate(settledOn)}` : rep.settlementType === 'STOCK' ? `Dealer stock${rep.replenishmentBatteryId ? ` · ${rep.replenishmentBatteryId}` : ''} · ${formatDate(settledOn)}` : `${rep.paidInAccount ? 'Credit settled' : 'Credit pending'}${settledOn ? ` · ${formatDate(settledOn)}` : ''}`;
+                                const settlement = rep.settlementType === 'DIRECT' ? `Factory supplied replacement to customer · exchange date ${formatDate(rep.replacementDate)}` : rep.settlementType === 'STOCK' ? `Dealer stock${rep.replenishmentBatteryId ? ` · ${rep.replenishmentBatteryId}` : ''} · exchange date ${formatDate(rep.replacementDate)}` : `${rep.paidInAccount ? 'Credit settled' : 'Credit pending'}${settledOn ? ` · ${formatDate(settledOn)}` : ''}`;
                                 return <tr className="avoid-row" key={`${rep.id}-${index}`}>
                                     <td><span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{rep.oldBatteryId}</span><span className="muted"> → </span><span style={{ fontFamily: 'monospace', fontWeight: 700 }}>{rep.newBatteryId}</span></td>
                                     <td>{rep.oldBatteryReceivedDate ? formatDate(rep.oldBatteryReceivedDate) : 'Not received'}</td><td>{givenBy}</td><td>{settlement}</td>
@@ -323,7 +323,7 @@ const BatteryReportTemplate: React.FC<{
                                     ) : rep.replenishmentBatteryId ? (
                                         <div className="flex items-center gap-2 text-indigo-700">
                                             <CheckCircle2 size={12} />
-                                            <span className="text-[10px] font-bold">Factory sent unit <span className="font-mono bg-indigo-50 px-1 rounded">{rep.replenishmentBatteryId}</span> to Shop on {formatDate(rep.settlementDate)}</span>
+                                            <span className="text-[10px] font-bold">Exchange date for factory unit <span className="font-mono bg-indigo-50 px-1 rounded">{rep.replenishmentBatteryId}</span>: {formatDate(rep.replacementDate)}</span>
                                         </div>
                                     ) : (
                                         <div className="flex items-center gap-2">

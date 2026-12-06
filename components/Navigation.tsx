@@ -112,6 +112,7 @@ const Navigation: React.FC<NavigationProps> = ({ activeTab, setActiveTab, userRo
   const menuItems = [
     { id: 'scanner', label: 'Hub Trace', icon: <Barcode size={17} strokeWidth={activeTab === 'scanner' ? 2 : 1.75} />, roles: ['ADMIN', 'FACTORY_WORKER'] },
     { id: 'dealers', label: 'Dealers', icon: <Users size={17} strokeWidth={activeTab === 'dealers' ? 2 : 1.75} />, roles: ['ADMIN'] },
+    { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={17} strokeWidth={activeTab === 'analytics' ? 2 : 1.75} />, roles: ['ADMIN'] },
     { id: 'settlements', label: 'Settlements', icon: <Scale size={17} strokeWidth={activeTab === 'settlements' ? 2 : 1.75} />, roles: ['ADMIN'], badge: counts.settlements },
     { id: 'old-battery-returns', label: 'Old Battery Returns', icon: <PackageCheck size={17} strokeWidth={activeTab === 'old-battery-returns' ? 2 : 1.75} />, roles: ['ADMIN'] },
     { id: 'batches', label: 'Batches', icon: <Layers size={17} strokeWidth={activeTab === 'batches' ? 2 : 1.75} />, roles: ['ADMIN'], badge: counts.batches },

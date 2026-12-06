@@ -8,7 +8,7 @@ import {
   FileText, Activity, ShieldCheck, ChevronRight, Calendar,
   Printer, Shield, Hash, MapPin, BadgeCheck, Receipt
 } from 'lucide-react';
-import { addMonthsToDateOnly, formatDate, getLocalDate } from '../utils';
+import { addMonthsToDateOnly, formatDate, getLocalDate, isValidDateOnly } from '../utils';
 import DealerInlineSummary from '../components/DealerInlineSummary';
 
 const formatINR = (v: number) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 2 }).format(v);
@@ -291,34 +291,30 @@ const Sales: React.FC = () => {
       return;
     }
 
-    // STRICT DATE VALIDATION
-    const saleDateObj = new Date(form.date);
-    // Use local time for comparison
-    saleDateObj.setHours(0, 0, 0, 0);
+    // STRICT DATE VALIDATION: compare canonical calendar dates directly, not UTC Date objects.
+    if (!isValidDateOnly(form.date)) {
+      alert('Enter a valid sale date.');
+      return;
+    }
 
     // Check against Manufacture Date
-    if (battery.manufactureDate) {
-      const mfgDate = new Date(battery.manufactureDate);
-      mfgDate.setHours(0, 0, 0, 0);
-      if (saleDateObj < mfgDate) {
+    if (battery.manufactureDate && isValidDateOnly(battery.manufactureDate)) {
+      if (form.date < battery.manufactureDate) {
         alert(`INVALID DATE: Cannot sell battery before it was manufactured.\n\nManufactured: ${formatDate(battery.manufactureDate)}\nSale Date: ${formatDate(form.date)}`);
         return;
       }
     }
 
     // Check against Activation Date (if Dealer Stock, this is when they got it)
-    if (battery.status === BatteryStatus.ACTIVE && battery.activationDate) {
-      const arrivalDate = new Date(battery.activationDate);
-      arrivalDate.setHours(0, 0, 0, 0);
+    if (battery.status === BatteryStatus.ACTIVE && battery.activationDate && isValidDateOnly(battery.activationDate)) {
       // If it's dealer stock, activationDate = dispatch date.
-      if (saleDateObj < arrivalDate) {
+      if (form.date < battery.activationDate) {
         alert(`INVALID DATE: Cannot sell battery before stock arrival.\n\nArrived at Dealer: ${formatDate(battery.activationDate)}\nSale Date: ${formatDate(form.date)}`);
         return;
       }
     }
 
     setIsProcessing(true);
-    // Reuse validated saleDateObj or re-parse if needed (it's the same)
     const expiry = addMonthsToDateOnly(form.date, battery.warrantyMonths || 24);
 
     const netPrice = parseFloat(form.price);

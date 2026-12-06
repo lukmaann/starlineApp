@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Database } from '../db';
 import { Expense, FactoryWorker } from '../types';
-import { getLocalDate } from '../utils';
+import { formatLocaleDate, getLocalDate } from '../utils';
 import { toast } from 'sonner';
 import { ArrowLeft, ArrowRight, Check, Filter, Loader2, RefreshCw, Search, Wallet, X, FileText, ChevronRight, Calculator, IndianRupee, Copy } from 'lucide-react';
 
@@ -115,7 +115,7 @@ export default function Expenses() {
                 await Database.addWorkerSalaryPayment({
                     worker_id: form.worker_id,
                     amount: amountNum,
-                    payment_date: new Date(form.date).toISOString(),
+                    payment_date: form.date,
                     type: 'BASE',
                     notes: 'Logged via Expenses'
                 });
@@ -234,7 +234,7 @@ export default function Expenses() {
                                                     </div>
                                                     <div>
                                                         <p className="text-sm font-bold text-slate-900 line-clamp-1">{exp.description || 'Unknown Expense'}</p>
-                                                        <p className="text-xs font-medium text-slate-500 mt-1">{new Date(exp.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
+                                                        <p className="text-xs font-medium text-slate-500 mt-1">{formatLocaleDate(exp.date, 'en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</p>
                                                     </div>
                                                 </div>
                                             </td>
@@ -398,7 +398,7 @@ export default function Expenses() {
                                         <div className="p-8 space-y-5">
                                             <div className="flex justify-between items-center">
                                                 <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Date</span>
-                                                <span className="text-sm font-bold text-slate-900">{new Date(form.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
+                                                <span className="text-sm font-bold text-slate-900">{formatLocaleDate(form.date, 'en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</span>
                                             </div>
                                             <div className="flex justify-between items-center border-t border-slate-200/60 pt-5">
                                                 <span className="text-xs font-bold text-slate-500 uppercase tracking-widest">Category</span>
@@ -492,7 +492,7 @@ export default function Expenses() {
                             <div className="space-y-6">
                                 <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100">
                                     <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mb-1">Date</p>
-                                    <p className="text-sm font-bold text-slate-900">{new Date(selectedExpense.date).toLocaleDateString('en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
+                                    <p className="text-sm font-bold text-slate-900">{formatLocaleDate(selectedExpense.date, 'en-IN', { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' })}</p>
                                 </div>
 
                                 <div className="p-5 rounded-2xl bg-slate-50 border border-slate-100">

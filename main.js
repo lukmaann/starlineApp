@@ -919,9 +919,11 @@ ipcMain.handle('print-or-pdf', async (event) => {
     }
 
     // 3. PDF FALLBACK
+    const reportNow = new Date();
+    const reportDate = `${reportNow.getFullYear()}-${String(reportNow.getMonth() + 1).padStart(2, '0')}-${String(reportNow.getDate()).padStart(2, '0')}`;
     const result = await dialog.showSaveDialog(senderWin, {
       title: 'Save Report as PDF',
-      defaultPath: path.join(app.getPath('downloads'), `StarlineReport_${new Date().toISOString().slice(0, 10)}.pdf`),
+      defaultPath: path.join(app.getPath('downloads'), `StarlineReport_${reportDate}.pdf`),
       filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
     });
 

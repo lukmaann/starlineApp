@@ -8,6 +8,7 @@ export const formatDate = (dateInput: string | Date | undefined | null): string 
 
     // ISO date-only values represent calendar dates, not UTC timestamps. Parse
     // them as local calendar components to avoid a day shift by timezone.
+    if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput) && !isValidDateOnly(dateInput)) return 'N/A';
     const date = typeof dateInput === 'string' && isValidDateOnly(dateInput)
         ? parseDateOnly(dateInput)
         : typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
@@ -19,6 +20,21 @@ export const formatDate = (dateInput: string | Date | undefined | null): string 
     const year = String(date.getFullYear()).slice(-2);
 
     return `${day}/${month}/${year}`;
+};
+
+/** Locale-formats calendar dates without interpreting YYYY-MM-DD as UTC. */
+export const formatLocaleDate = (
+    dateInput: string | Date | undefined | null,
+    locale: string,
+    options?: Intl.DateTimeFormatOptions
+): string => {
+    if (!dateInput) return 'N/A';
+    if (typeof dateInput === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(dateInput) && !isValidDateOnly(dateInput)) return 'N/A';
+    const date = typeof dateInput === 'string' && isValidDateOnly(dateInput)
+        ? parseDateOnly(dateInput)
+        : typeof dateInput === 'string' ? new Date(dateInput) : dateInput;
+    if (isNaN(date.getTime())) return 'N/A';
+    return date.toLocaleDateString(locale, options);
 };
 
 export const parseDateOnly = (value: string): Date => {

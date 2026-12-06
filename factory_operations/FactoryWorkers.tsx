@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Database } from '../db';
 import { FactoryWorker } from '../types';
+import { formatLocaleDate, getLocalDate, isValidDateOnly, parseDateOnly } from '../utils';
 import { toast } from 'sonner';
 import { BadgeCheck, CheckCircle2, Eye, Pencil, Plus, Search, ShieldCheck, Trash2, UserSquare2, X, XCircle, Copy } from 'lucide-react';
 import { FactoryWorkerFormData, FactoryWorkerWizard } from './components/FactoryWorkerWizard';
@@ -14,7 +15,7 @@ type WorkerRow = FactoryWorker & { salary_paid_this_month: boolean };
 
 function calculateAge(dob?: string): string {
     if (!dob) return '—';
-    const birthDate = new Date(dob);
+    const birthDate = isValidDateOnly(dob) ? parseDateOnly(dob) : new Date(dob);
     if (isNaN(birthDate.getTime())) return '—';
     const today = new Date();
     let age = today.getFullYear() - birthDate.getFullYear();
@@ -27,7 +28,7 @@ function calculateAge(dob?: string): string {
 
 function calculateTenure(joinDate?: string): string {
     if (!joinDate) return '—';
-    const start = new Date(joinDate);
+    const start = isValidDateOnly(joinDate) ? parseDateOnly(joinDate) : new Date(joinDate);
     if (isNaN(start.getTime())) return '—';
     const today = new Date();
 
@@ -58,9 +59,8 @@ function generateEnrollment(existing: string[]): string {
 
 function formatDate(date?: string) {
     if (!date) return '—';
-    const d = new Date(date);
-    if (Number.isNaN(d.getTime())) return date;
-    return d.toLocaleDateString('en-IN');
+    const formatted = formatLocaleDate(date, 'en-IN');
+    return formatted === 'N/A' ? date : formatted;
 }
 
 export default function FactoryWorkers({ userRole }: FactoryWorkersProps) {
@@ -174,12 +174,11 @@ export default function FactoryWorkers({ userRole }: FactoryWorkersProps) {
             if (paid) {
                 // When marking as paid, generate a formal salary transaction record 
                 // using the worker's base_salary for the current month
-                const today = new Date().toISOString();
-                const todayDate = today.split('T')[0]; // YYYY-MM-DD for expense date
+                const todayDate = getLocalDate();
                 await Database.addWorkerSalaryPayment({
                     worker_id: w.id,
                     amount: w.base_salary || 0,
-                    payment_date: today,
+                    payment_date: todayDate,
                     type: 'BASE',
                     notes: `Auto-marked paid for ${currentMonthLabel}`
                 });
@@ -218,7 +217,7 @@ export default function FactoryWorkers({ userRole }: FactoryWorkersProps) {
         full_name: editing.full_name || '',
         gender: editing.gender || '',
         phone: editing.phone || '',
-        join_date: editing.join_date || new Date().toISOString().slice(0, 10),
+        join_date: editing.join_date || getLocalDate(),
         date_of_birth: editing.date_of_birth || '',
         base_salary: String(editing.base_salary ?? ''),
         emergency_contact: editing.emergency_contact || '',

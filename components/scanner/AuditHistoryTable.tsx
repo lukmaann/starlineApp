@@ -143,9 +143,9 @@ export const AuditHistoryTable: React.FC<AuditHistoryTableProps> = ({
                                                 </span>
                                             ) : <span className="text-slate-300 font-bold text-xs">-</span>}
 
-                                            {next && (next.settlementDate || next.settlementType === 'DIRECT') && (
+                                            {next && ((next.settlementType === 'STOCK' || next.settlementType === 'DIRECT') || next.settlementDate) && (
                                                 <span className="text-[9px] font-bold text-slate-400 mono pl-1">
-                                                    {formatDate(next.settlementType === 'DIRECT' ? next.replacementDate : next.settlementDate)}
+                                                    {formatDate(next.settlementType === 'STOCK' || next.settlementType === 'DIRECT' ? next.replacementDate : next.settlementDate)}
                                                 </span>
                                             )}
                                         </div>

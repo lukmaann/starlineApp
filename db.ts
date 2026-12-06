@@ -1,6 +1,6 @@
 import { Battery, Dealer, Replacement, BatteryModel, Sale, WarrantyCardStatus, BatteryStatus, PriceRecord, User, UserRole, StagedBatch, RawMaterial, MaterialPurchase, ProductionLog, Expense, FactoryWorker } from './types';
 import { validateName, validatePhone } from './utils/validation';
-import { addMonthsToDateOnly, getLocalDate, isValidDateOnly } from './utils';
+import { addDaysToDateOnly, addMonthsToDateOnly, getLocalDate, isValidDateOnly } from './utils';
 
 declare global {
   interface ElectronUpdaterBridge {
@@ -457,9 +457,7 @@ export class Database {
 
     // 4. Expiring Soon (Optimized Date Query)
     const today = getLocalDate();
-    const next3Months = new Date();
-    next3Months.setMonth(next3Months.getMonth() + 3);
-    const futureDate = next3Months.toISOString().split('T')[0];
+    const futureDate = addMonthsToDateOnly(today, 3);
 
     const expiring = await this.query<any>(
       `SELECT * FROM sales WHERE warrantyExpiry > ? AND warrantyExpiry <= ? ORDER BY warrantyExpiry ASC LIMIT 50`,
@@ -502,7 +500,7 @@ export class Database {
 
   static async getDealerAnalytics(dealerId: string, year?: number, month?: number): Promise<any> {
     const today = getLocalDate();
-    const thirtyDaysAgo = new Date(new Date().setDate(new Date().getDate() - 30)).toISOString().split('T')[0];
+    const thirtyDaysAgo = addDaysToDateOnly(today, -30);
 
     const filters: string[] = ["dealerId = ?"];
     const params: any[] = [dealerId];
@@ -2160,7 +2158,7 @@ export class Database {
 
   static async getAdvancedDealerAnalytics(dealerId: string, year?: number, month?: number): Promise<any> {
     const today = getLocalDate();
-    const ninetyDaysAgo = new Date(new Date().setDate(new Date().getDate() - 90)).toISOString().split('T')[0];
+    const ninetyDaysAgo = addDaysToDateOnly(today, -90);
 
     // Revenue logic subquery (shared across multiple KPIs)
     const revenueCalc = `
@@ -2877,8 +2875,7 @@ export class Database {
     const monthStr = `${activeYear}-${String(activeMonth).padStart(2, '0')}`;
     const prevMonth = new Date(activeYear, activeMonth - 2, 1);
     const prevMonthStr = `${prevMonth.getFullYear()}-${String(prevMonth.getMonth() + 1).padStart(2, '0')}`;
-    const d30 = new Date(now); d30.setDate(d30.getDate() - 30);
-    const last30 = d30.toISOString().slice(0, 10);
+    const last30 = addDaysToDateOnly(getLocalDate(), -30);
 
     const [
       availableYearRows,

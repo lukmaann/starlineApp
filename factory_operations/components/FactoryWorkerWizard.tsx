@@ -3,8 +3,7 @@ import { createPortal } from 'react-dom';
 import { Briefcase, Calendar, CheckCircle2, ChevronRight, Hash, Phone, ShieldPlus, User, AlertCircle, Fingerprint, BadgeCheck, X, UserSquare2, Loader2, Check, ArrowRight } from 'lucide-react';
 import { toast } from 'sonner';
 import { Switch } from '../../components/ui/switch';
-
-const getLocalDate = () => new Date().toISOString().slice(0, 10);
+import { getLocalDate } from '../../utils';
 
 export interface FactoryWorkerFormData {
     enrollment_no: string;

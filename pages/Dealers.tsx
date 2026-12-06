@@ -878,7 +878,7 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                         <th className="px-6 py-4 whitespace-nowrap">Old Battery Received</th>
                         <th className="px-6 py-4 whitespace-nowrap">Replaced By</th>
                         <th className="px-6 py-4 whitespace-nowrap">Settlement</th>
-                        <th className="px-6 py-4 whitespace-nowrap">Settled On</th>
+                        <th className="px-6 py-4 whitespace-nowrap">Exchange Date</th>
                         <th className="px-6 py-4 whitespace-nowrap pr-8">Outcome / Evidence</th>
                       </>
                     ) : activeLogTab === 'RETURNED' ? (
@@ -943,7 +943,7 @@ const DealersContent: React.FC<DealersProps> = ({ onNavigateToHub, initialState,
                             )}
                           </td>
                           <td className="px-6 py-4 font-medium text-slate-600 mono text-[10px]">
-                            {formatDate(item.settlementDate || (item.settlementType === 'DIRECT' ? item.replacementDate : undefined))}
+                            {formatDate(item.replacementDate)}
                           </td>
                           <td className="px-6 py-4 pr-8">
                             <div className="flex flex-col gap-0.5">

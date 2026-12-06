@@ -777,8 +777,8 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
         notify('Please scan Replenishment Unit for Dealer', 'error');
         return;
       }
-      if (!isValidDateOnly(replacementData.settlementDate)) {
-        notify('Enter a valid battery sent date.', 'error');
+      if (!isValidDateOnly(replacementData.replacementDate)) {
+        notify('Enter a valid exchange date.', 'error');
         return;
       }
 
@@ -809,19 +809,15 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
       return;
     }
 
-    // ✅ Bug #5: Validate sold date is not in future or before manufacture
-    const soldDate = new Date(replacementData.soldDate);
-    // Use local date for comparison to avoid timezone issues
-    const today = new Date(getLocalDate());
-    // Normalize time components for accurate date-only comparison
-    soldDate.setHours(0, 0, 0, 0);
-    today.setHours(0, 0, 0, 0);
+    // Compare ISO calendar dates directly to avoid timezone shifts from parsing date-only values as UTC.
+    const soldDate = replacementData.soldDate;
+    const today = getLocalDate();
+    if (!isValidDateOnly(soldDate)) {
+      notify('Please enter a valid Original Sale Date.', 'error');
+      return;
+    }
 
-    const manufactureDate = new Date(replacementAsset.battery.manufactureDate);
-    manufactureDate.setHours(0, 0, 0, 0);
-
-    const activationDate = replacementAsset.battery.activationDate ? new Date(replacementAsset.battery.activationDate) : null;
-    if (activationDate) activationDate.setHours(0, 0, 0, 0);
+    const activationDate = replacementAsset.battery.activationDate;
 
     if (soldDate > today) {
       notify('Sale date cannot be in the future', 'error');
@@ -833,18 +829,18 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
     // This handles cases where lineage arrays might be unsorted or incomplete.
     const allKnownBatteries = [replacementAsset.battery, ...(replacementAsset.lineage || [])];
 
-    const earliestBattery = allKnownBatteries.reduce((earliest, current) => {
-      const eDate = new Date(earliest.manufactureDate);
-      const cDate = new Date(current.manufactureDate);
-      return cDate < eDate ? current : earliest;
-    }, replacementAsset.battery);
-
-    const originalManufactureDate = new Date(earliestBattery.manufactureDate);
-    originalManufactureDate.setHours(0, 0, 0, 0);
+    const batteriesWithManufactureDate = allKnownBatteries.filter(
+      battery => isValidDateOnly(battery.manufactureDate || '')
+    );
+    const earliestBattery = batteriesWithManufactureDate.reduce((earliest, current) =>
+      current.manufactureDate < earliest.manufactureDate ? current : earliest,
+      batteriesWithManufactureDate[0] || replacementAsset.battery
+    );
+    const originalManufactureDate = earliestBattery.manufactureDate;
 
     // Relaxed Validation: Allow dates before manufacture/activation for legacy data support
     // BUT Enforce Strict rule: Sold Date cannot be before ORIGINAL battery manufacture date
-    if (soldDate < originalManufactureDate) {
+    if (isValidDateOnly(originalManufactureDate || '') && soldDate < originalManufactureDate) {
       // This is the Original Battery's manufacture date. Strictly impossible to sell before made.
       notify(`Invalid Date: Sold date cannot be before Original Battery manufacture (${formatDate(earliestBattery.manufactureDate)})`, 'error');
       return;
@@ -852,7 +848,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
 
     // Note: We intentionally ALLOW soldDate < NewBattery.manufactureDate (The inheritance feature)
 
-    if (activationDate && soldDate < activationDate) {
+    if (isValidDateOnly(activationDate || '') && soldDate < activationDate) {
       notify('Note: Customer sale date is before dealer activation (Legacy Record)', 'success');
     }
 
@@ -964,7 +960,7 @@ const TraceHub: React.FC<ScannerProps> = ({ initialSearch, onSearchHandled, init
           : undefined,
         paidInAccount: replacementData.settlementMethod === 'CREDIT' ? replacementData.paidInAccount : (replacementData.settlementMethod === 'DIRECT' ? true : false),
         replenishmentBatteryId: replacementData.settlementMethod === 'STOCK' ? replacementData.replenishmentBatteryId : undefined,
-        settlementDate: replacementData.settlementMethod === 'STOCK' ? replacementData.settlementDate : undefined,
+        settlementDate: replacementData.settlementMethod === 'STOCK' ? replacementData.replacementDate : undefined,
         settlementType: replacementData.settlementMethod
       };
       await Database.addReplacement(replacement, {

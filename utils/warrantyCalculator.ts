@@ -106,7 +106,9 @@ export class WarrantyCalculator {
 
         // Should not be before manufacture date
         if (battery.manufactureDate) {
-            const manufactureDate = new Date(battery.manufactureDate);
+            const manufactureDate = isValidDateOnly(battery.manufactureDate)
+                ? parseDateOnly(battery.manufactureDate)
+                : new Date(battery.manufactureDate);
             if (proposedDateObj < manufactureDate) {
                 // WARN: Log internally but allow for legacy correction
                 console.warn('Date correction: Proposed date is before manufacture date');
@@ -115,7 +117,9 @@ export class WarrantyCalculator {
 
         // Should not be before activation date (dealer received it first)
         if (battery.activationDate) {
-            const activationDate = new Date(battery.activationDate);
+            const activationDate = isValidDateOnly(battery.activationDate)
+                ? parseDateOnly(battery.activationDate)
+                : new Date(battery.activationDate);
             if (proposedDateObj < activationDate) {
                 console.warn('Date correction: Proposed date is before activation date');
             }
